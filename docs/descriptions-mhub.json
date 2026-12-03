@@ -1,0 +1,8 @@
+{
+  "mRING": {
+    "fr": "Convertisseur radial au clic droit dans le Finder : détecte images, RAW (vers DNG), vidéos et sons, et laisse le menu macOS classique sur tout autre fichier.",
+    "en": "Radial file converter on Finder right-click: detects images, RAW (to DNG), videos and audio, and leaves the standard macOS menu on every other file.",
+    "es": "Conversor radial con clic derecho en el Finder: detecta imágenes, RAW (a DNG), vídeos y audio, y deja el menú clásico de macOS en cualquier otro archivo.",
+    "it": "Convertitore radiale con clic destro nel Finder: riconosce immagini, RAW (in DNG), video e audio, e lascia il menu classico di macOS su ogni altro file."
+  }
+}
