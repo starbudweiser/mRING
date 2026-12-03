@@ -89,7 +89,7 @@ struct MainWindowView: View {
                     .fill(store.accessibilityGranted ? colors.success : colors.warning)
                     .frame(width: 8, height: 8)
                 Text(store.accessibilityGranted ? L.t("status.active") : L.t("status.noAccessibility"))
-                    .font(.system(size: 12))
+                    .font(Fonts.ui(12))
                     .foregroundColor(colors.textMuted)
                     .lineLimit(1)
             }
@@ -132,7 +132,7 @@ struct MainWindowView: View {
                                     .fill(tab.badgeColor)
                                     .frame(width: 26, height: 26)
                                 Image(systemName: tab.symbol)
-                                    .font(.system(size: 13, weight: .semibold))
+                                    .font(Fonts.ui(13, weight: .semibold))
                                     .foregroundColor(.white)
                             }
                             Text(L.t(tab.titleKey))
@@ -164,7 +164,7 @@ struct MainWindowView: View {
             // Bloc Déclenchement
             VStack(alignment: .leading, spacing: 6) {
                 Text(L.t("sec.triggers").uppercased())
-                    .font(.system(size: 10.5, weight: .semibold))
+                    .font(Fonts.ui(10.5, weight: .semibold))
                     .foregroundColor(colors.textMuted)
                     .padding(.horizontal, 4)
 
@@ -174,11 +174,11 @@ struct MainWindowView: View {
                     triggerRow(L.t("trig.finderDouble"), badge: "2× ⇧")
                     HStack {
                         Text(L.t("trig.keepOriginal"))
-                            .font(.system(size: 12))
+                            .font(Fonts.ui(12))
                             .foregroundColor(colors.textMuted)
                         Spacer()
                         Text(L.t("trig.always"))
-                            .font(.system(size: 10.5, weight: .semibold))
+                            .font(Fonts.ui(10.5, weight: .semibold))
                             .foregroundColor(colors.success)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 2)
@@ -201,11 +201,11 @@ struct MainWindowView: View {
             // Résumé centré (règle Socle « Encarts de résumé centrés »)
             VStack(spacing: 6) {
                 Text(L.t("summary.conversions", store.history.count))
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(Fonts.ui(12.5, weight: .semibold))
                     .foregroundColor(colors.text)
                     .multilineTextAlignment(.center)
                 Text(L.t("summary.saved", FileTypeDetector.formatBytes(store.totalSavedBytes)))
-                    .font(.system(size: 11.5))
+                    .font(Fonts.ui(11.5))
                     .foregroundColor(colors.textMuted)
                     .multilineTextAlignment(.center)
             }
@@ -236,21 +236,22 @@ struct MainWindowView: View {
     private var rightClickBadge: String {
         switch store.settings.rightClickTrigger {
         case .plainRight: return L.t("trig.plainBadge")
-        case .shiftRight: return L.t("trig.shiftBadge")
-        case .optRight:   return L.t("trig.optBadge")
+        case .combined:   return L.t("trig.combinedBadge")
         case .ctrlRight:  return L.t("trig.ctrlBadge")
+        case .optRight:   return L.t("trig.optBadge")
+        case .cmdRight:   return L.t("trig.cmdBadge")
         }
     }
 
     private func triggerRow(_ label: String, badge: String) -> some View {
         HStack {
             Text(label)
-                .font(.system(size: 12))
+                .font(Fonts.ui(12))
                 .foregroundColor(colors.text)
                 .lineLimit(1)
             Spacer()
             Text(badge)
-                .font(.system(size: 11, weight: .semibold))
+                .font(Fonts.ui(11, weight: .semibold))
                 .foregroundColor(colors.text)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 2)
@@ -384,11 +385,11 @@ struct MainWindowView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
                             Text(L.t("pack.title"))
-                                .font(.system(size: 12.5, weight: .semibold))
+                                .font(Fonts.ui(12.5, weight: .semibold))
                                 .foregroundColor(colors.text)
                             Spacer()
                             Text(L.t("pack.ready", BuiltinPacks.all.count))
-                                .font(.system(size: 10.5, weight: .semibold))
+                                .font(Fonts.ui(10.5, weight: .semibold))
                                 .foregroundColor(colors.success)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 2)
@@ -405,11 +406,11 @@ struct MainWindowView: View {
                                 } label: {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(pack.name)
-                                            .font(.system(size: 12, weight: .semibold))
+                                            .font(Fonts.ui(12, weight: .semibold))
                                             .foregroundColor(isOn ? colors.onAccent : colors.text)
                                             .lineLimit(1)
                                         Text(pack.desc)
-                                            .font(.system(size: 10.5))
+                                            .font(Fonts.ui(10.5))
                                             .foregroundColor(isOn ? colors.onAccent.opacity(0.82) : colors.textMuted)
                                             .lineLimit(1)
                                     }
@@ -434,11 +435,11 @@ struct MainWindowView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
                             Text(L.t("petals.active", activePack.name))
-                                .font(.system(size: 12.5, weight: .semibold))
+                                .font(Fonts.ui(12.5, weight: .semibold))
                                 .foregroundColor(colors.text)
                             Spacer()
                             Text(L.t("petals.count", currentPetals.count))
-                                .font(.system(size: 11))
+                                .font(Fonts.ui(11))
                                 .foregroundColor(colors.textMuted)
                         }
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
@@ -451,12 +452,12 @@ struct MainWindowView: View {
                                             .fill(Color(hex: p.dotHex))
                                             .frame(width: 8, height: 8)
                                         Text(p.title)
-                                            .font(.system(size: 12, weight: .semibold))
+                                            .font(Fonts.ui(12, weight: .semibold))
                                             .foregroundColor(colors.text)
                                             .lineLimit(1)
                                         Spacer()
                                         Text(p.subtitle)
-                                            .font(.system(size: 11))
+                                            .font(Fonts.ui(11))
                                             .foregroundColor(colors.textMuted)
                                             .lineLimit(1)
                                     }
@@ -479,16 +480,16 @@ struct MainWindowView: View {
                     VStack(alignment: .leading, spacing: 7) {
                         HStack {
                             Text(L.t("history.recent"))
-                                .font(.system(size: 12.5, weight: .semibold))
+                                .font(Fonts.ui(12.5, weight: .semibold))
                                 .foregroundColor(colors.text)
                             Spacer()
                             Text(L.t("history.today"))
-                                .font(.system(size: 11))
+                                .font(Fonts.ui(11))
                                 .foregroundColor(colors.textMuted)
                         }
                         if store.history.isEmpty {
                             Text(L.t("history.empty"))
-                                .font(.system(size: 11.5))
+                                .font(Fonts.ui(11.5))
                                 .foregroundColor(colors.textMuted)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.vertical, 6)
@@ -514,7 +515,7 @@ struct MainWindowView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text(L.t("pack.title"))
-                    .font(.system(size: 16, weight: .bold))
+                    .font(Fonts.ui(16, weight: .bold))
                     .foregroundColor(colors.text)
 
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
@@ -523,24 +524,24 @@ struct MainWindowView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
                                 Text(pack.name)
-                                    .font(.system(size: 14, weight: .bold))
+                                    .font(Fonts.ui(14, weight: .bold))
                                     .foregroundColor(colors.text)
                                 Spacer()
                                 Text(L.t(pack.mediaKind.labelKey))
-                                    .font(.system(size: 11, weight: .semibold))
+                                    .font(Fonts.ui(11, weight: .semibold))
                                     .foregroundColor(colors.accentText)
                                     .padding(.horizontal, 8)
                                     .padding(.vertical, 3)
                                     .background(Capsule().fill(colors.control))
                             }
                             Text(pack.desc)
-                                .font(.system(size: 12))
+                                .font(Fonts.ui(12))
                                 .foregroundColor(colors.textMuted)
 
                             HStack(spacing: 6) {
                                 ForEach(pack.petals.prefix(4)) { p in
                                     Text(p.title)
-                                        .font(.system(size: 10.5, weight: .semibold))
+                                        .font(Fonts.ui(10.5, weight: .semibold))
                                         .foregroundColor(colors.text)
                                         .padding(.horizontal, 7)
                                         .padding(.vertical, 3)
@@ -571,7 +572,7 @@ struct MainWindowView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(L.t("watched.title"))
-                    .font(.system(size: 16, weight: .bold))
+                    .font(Fonts.ui(16, weight: .bold))
                     .foregroundColor(colors.text)
                 Spacer()
                 Button(L.t("btn.addFolder")) {
@@ -582,7 +583,7 @@ struct MainWindowView: View {
 
             if store.settings.watchedFolders.isEmpty {
                 Text(L.t("watched.empty"))
-                    .font(.system(size: 13))
+                    .font(Fonts.ui(13))
                     .foregroundColor(colors.textMuted)
                     .padding(20)
                     .frame(maxWidth: .infinity)
@@ -594,11 +595,11 @@ struct MainWindowView: View {
                             HStack(spacing: 12) {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(URL(fileURLWithPath: folder.path).lastPathComponent)
-                                        .font(.system(size: 13, weight: .semibold))
+                                        .font(Fonts.ui(13, weight: .semibold))
                                         .foregroundColor(colors.text)
                                         .lineLimit(1)
                                     Text("\(folder.path) · \(L.t(folder.sourceKind.labelKey)) → \(folder.targetOperation.rawValue)")
-                                        .font(.system(size: 11.5))
+                                        .font(Fonts.ui(11.5))
                                         .foregroundColor(colors.textMuted)
                                         .lineLimit(1)
                                 }
@@ -630,7 +631,7 @@ struct MainWindowView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(L.t("history.recent"))
-                    .font(.system(size: 16, weight: .bold))
+                    .font(Fonts.ui(16, weight: .bold))
                     .foregroundColor(colors.text)
                 Spacer()
                 if !store.history.isEmpty {
@@ -643,7 +644,7 @@ struct MainWindowView: View {
 
             if store.history.isEmpty {
                 Text(L.t("history.empty"))
-                    .font(.system(size: 13))
+                    .font(Fonts.ui(13))
                     .foregroundColor(colors.textMuted)
                     .padding(20)
                     .frame(maxWidth: .infinity)
@@ -669,10 +670,10 @@ struct MainWindowView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(L.t("exclusions.title"))
-                            .font(.system(size: 16, weight: .bold))
+                            .font(Fonts.ui(16, weight: .bold))
                             .foregroundColor(colors.text)
                         Text(L.t("exclusions.desc"))
-                            .font(.system(size: 12))
+                            .font(Fonts.ui(12))
                             .foregroundColor(colors.textMuted)
                     }
                     Spacer()
@@ -716,7 +717,7 @@ struct MainWindowView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         Text(L.t("exclusions.running"))
-                            .font(.system(size: 13.5, weight: .bold))
+                            .font(Fonts.ui(13.5, weight: .bold))
                             .foregroundColor(colors.text)
                         Spacer()
                         Button(L.t("exclusions.refresh")) {
@@ -736,7 +737,7 @@ struct MainWindowView: View {
                                 }
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(app.name)
-                                        .font(.system(size: 12.5, weight: .semibold))
+                                        .font(Fonts.ui(12.5, weight: .semibold))
                                         .foregroundColor(colors.text)
                                         .lineLimit(1)
                                     Text(app.id)
@@ -790,18 +791,18 @@ struct MainWindowView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text(L.t("nav.settings"))
-                    .font(.system(size: 16, weight: .bold))
+                    .font(Fonts.ui(16, weight: .bold))
                     .foregroundColor(colors.text)
 
                 // Apparence
                 VStack(alignment: .leading, spacing: 10) {
                     Text(L.t("settings.appearance"))
-                        .font(.system(size: 12.5, weight: .semibold))
+                        .font(Fonts.ui(12.5, weight: .semibold))
                         .foregroundColor(colors.textMuted)
 
                     HStack {
                         Text(L.t("settings.theme"))
-                            .font(.system(size: 13))
+                            .font(Fonts.ui(13))
                             .foregroundColor(colors.text)
                         Spacer()
                         segmentedRow(
@@ -814,9 +815,47 @@ struct MainWindowView: View {
                         }
                     }
 
+                    Toggle(L.t("look.legible"), isOn: $store.settings.legibleFont)
+                        .font(Fonts.ui(13))
+                        .foregroundColor(colors.text)
+                        .tint(colors.accent)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(L.t("look.size"))
+                            .font(Fonts.ui(12.5))
+                            .foregroundColor(colors.text)
+                        let allowed = store.availableZoomLevels()
+                        HStack(spacing: 2) {
+                            ForEach(InterfaceZoom.levels, id: \.self) { level in
+                                let fits = allowed.contains(where: { abs($0 - level) < 0.001 })
+                                let isOn = abs(store.appliedZoom - level) < 0.001
+                                Button {
+                                    if fits { store.settings.interfaceZoom = level }
+                                } label: {
+                                    Text(InterfaceZoom.label(level))
+                                        .font(Fonts.ui(12, weight: isOn ? .semibold : .medium))
+                                        .foregroundColor(isOn ? colors.onAccent : (fits ? colors.textMuted : colors.textMuted.opacity(0.4)))
+                                        .padding(.horizontal, 11)
+                                        .padding(.vertical, 5)
+                                        .background(Capsule().fill(isOn ? colors.accent : .clear))
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(!fits)
+                                .help(fits ? "" : L.t("look.sizeTooBig"))
+                            }
+                        }
+                        .padding(3)
+                        .background(
+                            Capsule()
+                                .fill(colors.sunken)
+                                .overlay(Capsule().strokeBorder(colors.border, lineWidth: 0.5))
+                        )
+                    }
+
                     HStack {
                         Text(L.t("settings.radius"))
-                            .font(.system(size: 13))
+                            .font(Fonts.ui(13))
                             .foregroundColor(colors.text)
                         Spacer()
                         Slider(value: $store.settings.cornerRadius, in: 0...24, step: 1)
@@ -834,12 +873,12 @@ struct MainWindowView: View {
                 // Comportement & déclenchement
                 VStack(alignment: .leading, spacing: 10) {
                     Text(L.t("settings.behavior"))
-                        .font(.system(size: 12.5, weight: .semibold))
+                        .font(Fonts.ui(12.5, weight: .semibold))
                         .foregroundColor(colors.textMuted)
 
                     HStack {
                         Text(L.t("settings.triggerMode"))
-                            .font(.system(size: 13))
+                            .font(Fonts.ui(13))
                             .foregroundColor(colors.text)
                         Spacer()
                         Picker("", selection: $store.settings.rightClickTrigger) {
@@ -853,7 +892,7 @@ struct MainWindowView: View {
 
                     HStack {
                         Text(L.t("settings.presence"))
-                            .font(.system(size: 13))
+                            .font(Fonts.ui(13))
                             .foregroundColor(colors.text)
                         Spacer()
                         segmentedRow(
@@ -873,11 +912,11 @@ struct MainWindowView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         Text(L.t("settings.systemService"))
-                            .font(.system(size: 12.5, weight: .semibold))
+                            .font(Fonts.ui(12.5, weight: .semibold))
                             .foregroundColor(colors.textMuted)
                         Spacer()
                         Text(serviceManager.isEnabled ? L.t("settings.serviceActive") : L.t("settings.serviceInactive"))
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(Fonts.ui(11, weight: .semibold))
                             .foregroundColor(serviceManager.isEnabled ? colors.success : colors.textMuted)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
@@ -888,7 +927,7 @@ struct MainWindowView: View {
                         get: { serviceManager.isEnabled },
                         set: { serviceManager.setEnabled($0) }
                     ))
-                    .font(.system(size: 13))
+                    .font(Fonts.ui(13))
                     .foregroundColor(colors.text)
                     .tint(colors.accent)
 
@@ -911,7 +950,7 @@ struct MainWindowView: View {
                 // Qualité par format (pilote la roue et l'estimation de taille)
                 VStack(alignment: .leading, spacing: 10) {
                     Text(L.t("settings.qualityByFormat"))
-                        .font(.system(size: 12.5, weight: .semibold))
+                        .font(Fonts.ui(12.5, weight: .semibold))
                         .foregroundColor(colors.textMuted)
 
                     qualitySliderRow("JPG", value: $store.settings.formatQuality.jpgQuality, range: 40...100, unit: "%")
@@ -933,18 +972,18 @@ struct MainWindowView: View {
                 // Détourage HD CoreML (RMBG-1.4, hors Apple Vision)
                 VStack(alignment: .leading, spacing: 10) {
                     Text(L.t("settings.rmbgTitle"))
-                        .font(.system(size: 12.5, weight: .semibold))
+                        .font(Fonts.ui(12.5, weight: .semibold))
                         .foregroundColor(colors.textMuted)
 
                     Text(L.t("settings.rmbgDesc"))
-                        .font(.system(size: 12))
+                        .font(Fonts.ui(12))
                         .foregroundColor(colors.textMuted)
 
                     HStack {
                         switch remover.state {
                         case .ready:
                             Text("\(L.t("settings.available")) · \(remover.installedSizeText)")
-                                .font(.system(size: 12, weight: .semibold))
+                                .font(Fonts.ui(12, weight: .semibold))
                                 .foregroundColor(colors.success)
                             Spacer()
                             Button(L.t("rmbg.removeBtn")) {
@@ -960,18 +999,18 @@ struct MainWindowView: View {
                         case .compiling:
                             ProgressView().controlSize(.small)
                             Text(L.t("rmbg.compiling"))
-                                .font(.system(size: 12))
+                                .font(Fonts.ui(12))
                                 .foregroundColor(colors.textMuted)
                             Spacer()
                         case .notInstalled, .failed:
                             if case .failed(let msg) = remover.state {
                                 Text(msg)
-                                    .font(.system(size: 11.5))
+                                    .font(Fonts.ui(11.5))
                                     .foregroundColor(colors.danger)
                                     .lineLimit(1)
                             } else {
                                 Text(L.t("rmbg.notInstalled"))
-                                    .font(.system(size: 12))
+                                    .font(Fonts.ui(12))
                                     .foregroundColor(colors.textMuted)
                             }
                             Spacer()
@@ -988,7 +1027,7 @@ struct MainWindowView: View {
                 // Moteurs locaux détectés
                 VStack(alignment: .leading, spacing: 8) {
                     Text(L.t("settings.engines"))
-                        .font(.system(size: 12.5, weight: .semibold))
+                        .font(Fonts.ui(12.5, weight: .semibold))
                         .foregroundColor(colors.textMuted)
 
                     engineRow(L.t("settings.ffmpeg"), available: ConversionEngine.ffmpegURL != nil)
@@ -1000,17 +1039,17 @@ struct MainWindowView: View {
                 // Mises à jour automatiques (règle Socle)
                 VStack(alignment: .leading, spacing: 10) {
                     Text(L.t("upd.title"))
-                        .font(.system(size: 12.5, weight: .semibold))
+                        .font(Fonts.ui(12.5, weight: .semibold))
                         .foregroundColor(colors.textMuted)
 
                     Toggle(L.t("upd.auto"), isOn: $store.settings.autoUpdate)
-                        .font(.system(size: 13))
+                        .font(Fonts.ui(13))
                         .foregroundColor(colors.text)
                         .tint(colors.accent)
 
                     HStack {
                         Text(updaterStatusText)
-                            .font(.system(size: 12))
+                            .font(Fonts.ui(12))
                             .foregroundColor(colors.textMuted)
                         Spacer()
                         if case .available = updater.state {
@@ -1046,7 +1085,7 @@ struct MainWindowView: View {
     private func qualitySliderRow(_ label: String, value: Binding<Int>, range: ClosedRange<Int>, unit: String) -> some View {
         HStack(spacing: 10) {
             Text(label)
-                .font(.system(size: 12.5, weight: .medium))
+                .font(Fonts.ui(12.5, weight: .medium))
                 .foregroundColor(colors.text)
                 .frame(width: 96, alignment: .leading)
             Slider(
@@ -1065,7 +1104,7 @@ struct MainWindowView: View {
     private func bitratePickerRow(_ label: String, value: Binding<Int>, choices: [Int]) -> some View {
         HStack(spacing: 10) {
             Text(label)
-                .font(.system(size: 12.5, weight: .medium))
+                .font(Fonts.ui(12.5, weight: .medium))
                 .foregroundColor(colors.text)
                 .frame(width: 96, alignment: .leading)
             Spacer()
@@ -1081,11 +1120,11 @@ struct MainWindowView: View {
     private func engineRow(_ name: String, available: Bool) -> some View {
         HStack {
             Text(name)
-                .font(.system(size: 13))
+                .font(Fonts.ui(13))
                 .foregroundColor(colors.text)
             Spacer()
             Text(available ? L.t("settings.available") : L.t("settings.missing"))
-                .font(.system(size: 11, weight: .semibold))
+                .font(Fonts.ui(11, weight: .semibold))
                 .foregroundColor(available ? colors.success : colors.warning)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
@@ -1111,7 +1150,7 @@ struct MainWindowView: View {
         } label: {
             HStack(spacing: 8) {
                 Text("\(rec.sourceName) → \(rec.targetFormat)")
-                    .font(.system(size: 12, weight: .medium))
+                    .font(Fonts.ui(12, weight: .medium))
                     .foregroundColor(colors.text)
                     .lineLimit(1)
                     .layoutPriority(1)
@@ -1180,7 +1219,7 @@ struct MainWindowView: View {
     ) -> some View {
         HStack(spacing: 6) {
             Text(label.uppercased())
-                .font(.system(size: 10, weight: .semibold))
+                .font(Fonts.ui(10, weight: .semibold))
                 .foregroundColor(colors.textMuted)
                 .frame(width: 44, alignment: .leading)
             HStack(spacing: 4) {

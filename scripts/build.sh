@@ -28,6 +28,10 @@ make_bundle() {
     if [ -f "$ROOT/assets/AppIcon.icns" ]; then
         cp "$ROOT/assets/AppIcon.icns" "$TARGET_APP/Contents/Resources/AppIcon.icns"
     fi
+    if [ -d "$ROOT/assets/fonts" ]; then
+        mkdir -p "$TARGET_APP/Contents/Resources/fonts"
+        cp -R "$ROOT/assets/fonts/"* "$TARGET_APP/Contents/Resources/fonts/"
+    fi
 
     cat > "$TARGET_APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

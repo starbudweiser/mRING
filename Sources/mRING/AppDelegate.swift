@@ -28,10 +28,23 @@ extension NSWindow {
 }
 
 @MainActor
+private struct ZoomedRootView: View {
+    @ObservedObject var store: AppStore
+
+    var body: some View {
+        ZoomedContent(zoom: CGFloat(store.appliedZoom)) {
+            MainWindowView(store: store)
+                .id("mring-\(store.settings.legibleFont)")
+        }
+    }
+}
+
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
-    private var mainWindow: NSWindow?
+    private var mainWindow: ZoomableWindow?
     private var updateTimer: Timer?
+    private var zoomKeyMonitor: Any?
 
     private var isSilentLaunch: Bool {
         ProcessInfo.processInfo.arguments.contains("--silent")
@@ -49,6 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let store = AppStore.shared
         NSApp.servicesProvider = self
+        setupMainMenu()
         setupMainWindow()
         applyPresence(store.settings.presenceMode)
 
@@ -56,6 +70,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { @MainActor [weak self] in
                 self?.applyPresence(AppStore.shared.settings.presenceMode)
             }
+        }
+        NotificationCenter.default.addObserver(forName: .mringZoomChanged, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.applyInterfaceZoom()
+            }
+        }
+        zoomKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] ev in
+            guard let self, let win = self.mainWindow, win.isKeyWindow,
+                  let step = InterfaceZoom.shortcut(ev) else {
+                return ev
+            }
+            AppStore.shared.stepZoom(step, screen: win.screen)
+            return nil
         }
         DistributedNotificationCenter.default().addObserver(
             forName: NSNotification.Name("fr.stephan.toolkit.presence"),
@@ -187,21 +214,72 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func openAbout() { AboutWindow.show(isDark: AppStore.shared.isDarkResolved) }
     @objc private func quitApp() { NSApp.terminate(nil) }
 
+    // MARK: - Menu Présentation (Zoom d'interface Socle)
+
+    private func setupMainMenu() {
+        let mainMenu = NSApp.mainMenu ?? NSMenu()
+        if mainMenu.items.isEmpty {
+            let appItem = NSMenuItem()
+            let appMenu = NSMenu()
+            appMenu.addItem(NSMenuItem(title: L.t("menu.about"), action: #selector(openAbout), keyEquivalent: ""))
+            appMenu.addItem(.separator())
+            let quitItem = NSMenuItem(title: L.t("menu.quit"), action: #selector(quitApp), keyEquivalent: "q")
+            quitItem.target = self
+            appMenu.addItem(quitItem)
+            appItem.submenu = appMenu
+            mainMenu.addItem(appItem)
+        }
+        let viewItem = NSMenuItem()
+        let viewMenu = NSMenu(title: L.t("menu.view"))
+        InterfaceZoom.addMenuItems(
+            to: viewMenu,
+            titles: (L.t("menu.zoomIn"), L.t("menu.zoomOut"), L.t("menu.zoomReset")),
+            target: self,
+            actions: (#selector(zoomInAction), #selector(zoomOutAction), #selector(zoomResetAction))
+        )
+        viewItem.submenu = viewMenu
+        mainMenu.addItem(viewItem)
+        NSApp.mainMenu = mainMenu
+    }
+
+    @objc private func zoomInAction() { AppStore.shared.stepZoom(1, screen: mainWindow?.screen) }
+    @objc private func zoomOutAction() { AppStore.shared.stepZoom(-1, screen: mainWindow?.screen) }
+    @objc private func zoomResetAction() { AppStore.shared.stepZoom(0, screen: mainWindow?.screen) }
+
+    private func applyInterfaceZoom() {
+        guard let w = mainWindow else { return }
+        let area = (w.screen ?? NSScreen.main ?? NSScreen.screens.first)?.visibleFrame.size ?? NSSize(width: 1440, height: 900)
+        let target = InterfaceZoom.fitting(AppStore.shared.settings.interfaceZoom, in: area, base: AppStore.minWindowSize)
+        AppStore.shared.appliedZoom = target
+        InterfaceZoom.resize(w, to: CGFloat(target), base: AppStore.minWindowSize)
+    }
+
     // MARK: - Fenêtre principale
 
     private func setupMainWindow() {
-        let w = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1120, height: 700),
+        let store = AppStore.shared
+        let screenArea = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame.size ?? NSSize(width: 1440, height: 900)
+        let zoom = InterfaceZoom.fitting(store.settings.interfaceZoom, in: screenArea, base: AppStore.minWindowSize)
+        store.appliedZoom = zoom
+        WindowChrome.scale = CGFloat(zoom)
+
+        let initW = (AppStore.baseWindowSize.width * zoom).rounded()
+        let initH = (AppStore.baseWindowSize.height * zoom).rounded()
+        let w = ZoomableWindow(
+            contentRect: NSRect(x: 0, y: 0, width: initW, height: initH),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
-        w.minSize = NSSize(width: 960, height: 620)
+        w.contentMinSize = NSSize(
+            width: (AppStore.minWindowSize.width * zoom).rounded(),
+            height: (AppStore.minWindowSize.height * zoom).rounded()
+        )
         w.title = AppPaths.isDev ? "mRING (dev)" : "mRING"
         w.titleVisibility = .hidden
         w.titlebarAppearsTransparent = true
         w.isReleasedWhenClosed = false
-        w.backgroundColor = SocleColors(isDark: AppStore.shared.isDarkResolved).bgNS
+        w.backgroundColor = SocleColors(isDark: store.isDarkResolved).bgNS
 
         // NSToolbar vide pour abaisser l'axe des boutons de fenêtre (règle Socle 52 px)
         let tb = NSToolbar(identifier: "mRINGToolbar")
@@ -209,7 +287,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         w.toolbar = tb
         w.toolbarStyle = .unified
 
-        w.contentView = NSHostingView(rootView: MainWindowView(store: AppStore.shared))
+        w.contentViewController = NSHostingController(rootView: ZoomedRootView(store: store))
         w.socleCenter()
         mainWindow = w
     }

@@ -451,9 +451,9 @@ final class WheelCanvasView: NSView {
 
         let colors = WheelColors.resolve(palette: palette, isDark: isDark)
         let isMono = skin == .instrument
-        let fontTitle = isMono ? NSFont.monospacedSystemFont(ofSize: 12, weight: .bold) : NSFont.systemFont(ofSize: 12, weight: .bold)
-        let fontSub = isMono ? NSFont.monospacedSystemFont(ofSize: 9.5, weight: .medium) : NSFont.systemFont(ofSize: 9.5, weight: .medium)
-        let fontSubRing = isMono ? NSFont.monospacedSystemFont(ofSize: 10.5, weight: .semibold) : NSFont.systemFont(ofSize: 10.5, weight: .semibold)
+        let fontTitle = isMono ? NSFont.monospacedSystemFont(ofSize: 12, weight: .bold) : Fonts.ns(12, .bold)
+        let fontSub = isMono ? NSFont.monospacedSystemFont(ofSize: 9.5, weight: .medium) : Fonts.ns(9.5, .medium)
+        let fontSubRing = isMono ? NSFont.monospacedSystemFont(ofSize: 10.5, weight: .semibold) : Fonts.ns(10.5, .semibold)
 
         let n = petals.count
         let step = 360.0 / CGFloat(n)

@@ -41,9 +41,18 @@ enum WheelAnimation: String, Codable, CaseIterable, Identifiable {
 }
 
 enum RightClickTrigger: String, Codable, CaseIterable, Identifiable {
-    case plainRight, shiftRight, optRight, ctrlRight
+    case plainRight, combined, ctrlRight, optRight, cmdRight
     var id: String { rawValue }
     var labelKey: String { "settings.triggerMode.\(rawValue)" }
+
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        if raw == "shiftRight" {
+            self = .ctrlRight
+        } else {
+            self = RightClickTrigger(rawValue: raw) ?? .plainRight
+        }
+    }
 }
 
 enum PresenceMode: String, Codable, CaseIterable, Identifiable {
@@ -221,6 +230,8 @@ struct AppSettings: Codable, Equatable {
     var autoUpdate: Bool = true
     var formatQuality: FormatQualitySettings = FormatQualitySettings()
     var hasConfirmedGofileWarning: Bool = false
+    var legibleFont: Bool = false
+    var interfaceZoom: Double = 1.0
 
     init() {}
 
@@ -243,6 +254,8 @@ struct AppSettings: Codable, Equatable {
         autoUpdate = (try? c.decode(Bool.self, forKey: .autoUpdate)) ?? true
         formatQuality = (try? c.decode(FormatQualitySettings.self, forKey: .formatQuality)) ?? FormatQualitySettings()
         hasConfirmedGofileWarning = (try? c.decode(Bool.self, forKey: .hasConfirmedGofileWarning)) ?? false
+        legibleFont = (try? c.decode(Bool.self, forKey: .legibleFont)) ?? false
+        interfaceZoom = (try? c.decode(Double.self, forKey: .interfaceZoom)) ?? 1.0
     }
 }
 

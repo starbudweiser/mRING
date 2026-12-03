@@ -6,6 +6,7 @@ import SwiftUI
 extension Notification.Name {
     static let mringPresenceChanged = Notification.Name("fr.stephan.mring.presenceChanged")
     static let mringOpenSettings = Notification.Name("fr.stephan.mring.openSettings")
+    static let mringZoomChanged = Notification.Name("fr.stephan.mring.zoomChanged")
 }
 
 enum AppPaths {
@@ -30,6 +31,9 @@ enum AppPaths {
 final class AppStore: ObservableObject {
     static let shared = AppStore()
 
+    static let baseWindowSize = NSSize(width: 1120, height: 700)
+    static let minWindowSize = NSSize(width: 960, height: 620)
+
     @Published var settings: AppSettings {
         didSet {
             saveSettings()
@@ -37,8 +41,15 @@ final class AppStore: ObservableObject {
             if oldValue.presenceMode != settings.presenceMode {
                 NotificationCenter.default.post(name: .mringPresenceChanged, object: nil)
             }
+            if oldValue.legibleFont != settings.legibleFont {
+                Fonts.apply(settings.legibleFont)
+            }
+            if abs(oldValue.interfaceZoom - settings.interfaceZoom) > 0.001 {
+                NotificationCenter.default.post(name: .mringZoomChanged, object: nil)
+            }
         }
     }
+    @Published var appliedZoom: Double = 1.0
     @Published var history: [ConversionRecord] = []
     @Published var activeConversions: Int = 0
     @Published var accessibilityGranted: Bool = false
@@ -62,7 +73,24 @@ final class AppStore: ObservableObject {
             self.history = decoded
         }
 
+        Fonts.apply(settings.legibleFont)
+        let screenArea = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame.size ?? NSSize(width: 1440, height: 900)
+        appliedZoom = InterfaceZoom.fitting(settings.interfaceZoom, in: screenArea, base: Self.minWindowSize)
+
         setupMonitors()
+    }
+
+    func availableZoomLevels(for screen: NSScreen? = nil) -> [Double] {
+        let area = (screen ?? NSScreen.main ?? NSScreen.screens.first)?.visibleFrame.size ?? NSSize(width: 1440, height: 900)
+        return InterfaceZoom.available(in: area, base: Self.minWindowSize)
+    }
+
+    func stepZoom(_ step: Int, screen: NSScreen? = nil) {
+        let allowed = availableZoomLevels(for: screen)
+        let next = InterfaceZoom.next(from: appliedZoom, step: step, in: allowed)
+        if abs(next - settings.interfaceZoom) > 0.001 {
+            settings.interfaceZoom = next
+        }
     }
 
     var isDarkResolved: Bool {

@@ -125,33 +125,45 @@ final class EventMonitor {
 
     private func handleRightClick(event: CGEvent) -> Unmanaged<CGEvent>? {
         let flags = event.flags
-
-        // ⌘ + Clic droit force toujours le menu contextuel macOS classique
-        if flags.contains(.maskCommand) {
-            return Unmanaged.passUnretained(event)
-        }
-
         let trigger = rightClickTriggerProvider()
         FinderSelectionReader.log("rightMouseDown trigger=\(trigger.rawValue) loc=\(event.location)")
+
         let mode: WheelMode
         switch trigger {
         case .plainRight:
+            // En mode Clic droit direct, ⌘ + Clic droit force le menu contextuel macOS classique
+            if flags.contains(.maskCommand) {
+                return Unmanaged.passUnretained(event)
+            }
             if flags.contains(.maskAlternate) {
-                mode = .actions
-            } else if flags.contains(.maskControl) {
                 mode = .tools
             } else {
                 mode = .convert
             }
-        case .shiftRight:
-            guard flags.contains(.maskShift) else { return Unmanaged.passUnretained(event) }
-            mode = .convert
-        case .optRight:
-            guard flags.contains(.maskAlternate) else { return Unmanaged.passUnretained(event) }
-            mode = .actions
+
+        case .combined:
+            // Mode Combiné : les 3 raccourcis actifs en même temps, clic droit seul = menu macOS classique
+            if flags.contains(.maskCommand) {
+                mode = .actions
+            } else if flags.contains(.maskAlternate) {
+                mode = .tools
+            } else if flags.contains(.maskControl) {
+                mode = .convert
+            } else {
+                return Unmanaged.passUnretained(event)
+            }
+
         case .ctrlRight:
             guard flags.contains(.maskControl) else { return Unmanaged.passUnretained(event) }
+            mode = .convert
+
+        case .optRight:
+            guard flags.contains(.maskAlternate) else { return Unmanaged.passUnretained(event) }
             mode = .tools
+
+        case .cmdRight:
+            guard flags.contains(.maskCommand) else { return Unmanaged.passUnretained(event) }
+            mode = .actions
         }
 
         // Détection instantanée (< 1 ms) via AXUIElement du/des fichier(s) Finder sous le curseur
@@ -160,9 +172,14 @@ final class EventMonitor {
             return Unmanaged.passUnretained(event)
         }
 
-        // Règle cœur : si le fichier ou lot n'est PAS un format média convertissable homogène,
-        // on n'intercepte PAS et macOS affiche le menu contextuel classique.
-        guard let kind = FileTypeDetector.convertibleKind(for: urls) else {
+        // En mode Actions (⌘ + Clic droit), tout fichier ou lot est accepté (.mixed si non-média).
+        // Pour Convertir / Outils, seuls les formats média convertissables homogènes ouvrent la roue.
+        let kind: MediaKind
+        if let detected = FileTypeDetector.convertibleKind(for: urls) {
+            kind = detected
+        } else if mode == .actions {
+            kind = .mixed
+        } else {
             return Unmanaged.passUnretained(event)
         }
 
@@ -170,7 +187,7 @@ final class EventMonitor {
         DispatchQueue.main.async { [weak self] in
             self?.onTrigger?(TriggerPayload(urls: urls, mediaKind: kind, mode: mode, screenPoint: appKitPoint))
         }
-        return nil // Consomme le clic droit uniquement pour les médias convertissables
+        return nil // Consomme le clic droit uniquement quand la roue s'ouvre
     }
 
     private func handleModifierTap(event: CGEvent) {

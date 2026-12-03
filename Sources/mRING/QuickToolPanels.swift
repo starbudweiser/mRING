@@ -126,17 +126,17 @@ private struct QuickToolRootView: View {
             HStack(spacing: 10) {
                 Circle().fill(pal.brand).frame(width: 8, height: 8)
                 Text(titleText)
-                    .font(.system(size: 13, weight: .bold))
+                    .font(Fonts.ui(13, weight: .bold))
                     .foregroundColor(pal.text)
                 Text(url.lastPathComponent)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(Fonts.ui(11, weight: .medium))
                     .foregroundColor(pal.textMuted)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer()
                 Button(action: onClose) {
                     Image(systemName: "xmark")
-                        .font(.system(size: 11, weight: .bold))
+                        .font(Fonts.ui(11, weight: .bold))
                         .foregroundColor(pal.textMuted)
                         .frame(width: 24, height: 24)
                         .background(pal.control)
@@ -222,7 +222,7 @@ private struct RemoveBgToolView: View {
                     VStack(spacing: 8) {
                         ProgressView().controlSize(.regular)
                         Text(L.t("tool.rmbg.running"))
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(Fonts.ui(11, weight: .semibold))
                             .foregroundColor(.white)
                     }
                     .padding(14)
@@ -254,7 +254,7 @@ private struct RemoveBgToolView: View {
 
                 HStack(spacing: 10) {
                     Text(L.t("tool.rmbg.feather"))
-                        .font(.system(size: 11, weight: .medium))
+                        .font(Fonts.ui(11, weight: .medium))
                         .foregroundColor(pal.textMuted)
                     Slider(value: $edgeFeather, in: 0...2.5)
                         .onChange(of: edgeFeather) { _, _ in updateComposite() }
@@ -266,12 +266,12 @@ private struct RemoveBgToolView: View {
             }
 
             if let err = errorMessage {
-                Text(err).font(.system(size: 11)).foregroundColor(.red).lineLimit(2)
+                Text(err).font(Fonts.ui(11)).foregroundColor(.red).lineLimit(2)
             }
 
             HStack {
                 Text("CoreML · RMBG-1.4 (ANE)")
-                    .font(.system(size: 10.5, weight: .medium))
+                    .font(Fonts.ui(10.5, weight: .medium))
                     .foregroundColor(pal.textMuted)
                 Spacer()
                 Button(L.t("common.cancel"), action: onClose)
@@ -294,17 +294,17 @@ private struct RemoveBgToolView: View {
     private var modelInstallBar: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(L.t("rmbg.downloadPrompt"))
-                .font(.system(size: 11.5, weight: .medium))
+                .font(Fonts.ui(11.5, weight: .medium))
                 .foregroundColor(pal.text)
             switch remover.state {
             case .downloading(let p):
                 ProgressView(value: p)
                 Text("\(L.t("rmbg.downloading")) \(Int(p * 100)) %")
-                    .font(.system(size: 11)).foregroundColor(pal.textMuted)
+                    .font(Fonts.ui(11)).foregroundColor(pal.textMuted)
             case .compiling:
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text(L.t("rmbg.compiling")).font(.system(size: 11)).foregroundColor(pal.textMuted)
+                    Text(L.t("rmbg.compiling")).font(Fonts.ui(11)).foregroundColor(pal.textMuted)
                 }
             default:
                 Button(L.t("rmbg.downloadBtn")) {
@@ -476,11 +476,11 @@ private struct CropToolView: View {
             }
 
             if let err = errorMessage {
-                Text(err).font(.system(size: 11)).foregroundColor(.red)
+                Text(err).font(Fonts.ui(11)).foregroundColor(.red)
             }
 
             HStack {
-                Text(L.t("tool.crop.hint")).font(.system(size: 11)).foregroundColor(pal.textMuted)
+                Text(L.t("tool.crop.hint")).font(Fonts.ui(11)).foregroundColor(pal.textMuted)
                 Spacer()
                 Button(L.t("common.cancel"), action: onClose).buttonStyle(QuickSecondaryButtonStyle(pal: pal))
                 Button(L.t("tool.export")) { exportCrop() }.buttonStyle(QuickPrimaryButtonStyle(pal: pal))
@@ -618,7 +618,7 @@ private struct GradientFrameToolView: View {
             }
 
             if let err = errorMessage {
-                Text(err).font(.system(size: 11)).foregroundColor(.red)
+                Text(err).font(Fonts.ui(11)).foregroundColor(.red)
             }
 
             HStack {
@@ -637,7 +637,7 @@ private struct GradientFrameToolView: View {
 
     private func sliderRow(_ label: String, value: Binding<Double>, range: ClosedRange<Double>, fmt: String, mult: Double = 1) -> some View {
         HStack(spacing: 10) {
-            Text(label).font(.system(size: 11, weight: .medium)).foregroundColor(pal.textMuted).frame(width: 110, alignment: .leading)
+            Text(label).font(Fonts.ui(11, weight: .medium)).foregroundColor(pal.textMuted).frame(width: 110, alignment: .leading)
             Slider(value: value, in: range)
             Text(String(format: fmt, value.wrappedValue * mult)).font(.system(size: 11, design: .monospaced)).foregroundColor(pal.textMuted).frame(width: 48, alignment: .trailing)
         }
@@ -916,7 +916,7 @@ private struct LightAdjustToolView: View {
             }
 
             if let err = errorMessage {
-                Text(err).font(.system(size: 11)).foregroundColor(.red)
+                Text(err).font(Fonts.ui(11)).foregroundColor(.red)
             }
 
             HStack {
@@ -939,7 +939,7 @@ private struct LightAdjustToolView: View {
 
     private func adjRow(_ label: String, _ binding: Binding<Double>, _ range: ClosedRange<Double>) -> some View {
         HStack(spacing: 10) {
-            Text(label).font(.system(size: 11, weight: .medium)).foregroundColor(pal.textMuted).frame(width: 110, alignment: .leading)
+            Text(label).font(Fonts.ui(11, weight: .medium)).foregroundColor(pal.textMuted).frame(width: 110, alignment: .leading)
             Slider(value: binding, in: range).onChange(of: binding.wrappedValue) { _, _ in renderPreview() }
             Text(String(format: "%.2f", binding.wrappedValue)).font(.system(size: 11, design: .monospaced)).foregroundColor(pal.textMuted).frame(width: 44, alignment: .trailing)
         }
@@ -1065,12 +1065,12 @@ private struct MaskFaceToolView: View {
                 Button(L.t("p.pixel")) { maskMode = "pixel" }.buttonStyle(QuickChipStyle(active: maskMode == "pixel", pal: pal))
                 Button(L.t("tool.face.bar")) { maskMode = "bar" }.buttonStyle(QuickChipStyle(active: maskMode == "bar", pal: pal))
                 Spacer()
-                Text(L.t("tool.face.count", zones.count)).font(.system(size: 11, weight: .semibold)).foregroundColor(pal.textMuted)
+                Text(L.t("tool.face.count", zones.count)).font(Fonts.ui(11, weight: .semibold)).foregroundColor(pal.textMuted)
             }
 
             if maskMode != "bar" {
                 HStack(spacing: 10) {
-                    Text(L.t("tool.face.strength")).font(.system(size: 11)).foregroundColor(pal.textMuted)
+                    Text(L.t("tool.face.strength")).font(Fonts.ui(11)).foregroundColor(pal.textMuted)
                     Slider(value: $intensity, in: 8...60)
                 }
             }
@@ -1189,7 +1189,7 @@ private struct VideoTrimToolView: View {
                         Spacer()
                         if !sceneCuts.isEmpty {
                             Text(L.t("tool.trim.cutsFound", sceneCuts.count))
-                                .font(.system(size: 10.5, weight: .semibold))
+                                .font(Fonts.ui(10.5, weight: .semibold))
                                 .foregroundColor(.white)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
@@ -1265,13 +1265,13 @@ private struct VideoTrimToolView: View {
             }
 
             if let err = errorMessage {
-                Text(err).font(.system(size: 11)).foregroundColor(.red)
+                Text(err).font(Fonts.ui(11)).foregroundColor(.red)
             }
 
             HStack {
                 Toggle(L.t("tool.trim.snap"), isOn: $snapToCuts)
                     .toggleStyle(.checkbox)
-                    .font(.system(size: 11))
+                    .font(Fonts.ui(11))
                     .foregroundColor(pal.textMuted)
                 Spacer()
                 Button(L.t("common.cancel"), action: onClose).buttonStyle(QuickSecondaryButtonStyle(pal: pal))
@@ -1407,7 +1407,7 @@ private struct QuickChipStyle: ButtonStyle {
     let pal: SocleColors
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 11, weight: .semibold))
+            .font(Fonts.ui(11, weight: .semibold))
             .foregroundColor(active ? .white : pal.text)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
@@ -1420,7 +1420,7 @@ private struct QuickPrimaryButtonStyle: ButtonStyle {
     let pal: SocleColors
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 12, weight: .semibold))
+            .font(Fonts.ui(12, weight: .semibold))
             .foregroundColor(.white)
             .padding(.horizontal, 14)
             .padding(.vertical, 6)
@@ -1434,7 +1434,7 @@ private struct QuickSecondaryButtonStyle: ButtonStyle {
     let pal: SocleColors
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 12, weight: .medium))
+            .font(Fonts.ui(12, weight: .medium))
             .foregroundColor(pal.text)
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
