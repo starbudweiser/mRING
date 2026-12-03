@@ -424,7 +424,7 @@ final class ConversionEngine {
                 throw ConversionError.unreadableSource(url.lastPathComponent)
             }
             let backdrop: RemoveBgBackdrop = (extraTag == "white") ? .white : .transparent
-            let result = try BackgroundRemover.shared.removeBackground(from: cgImg, backdrop: backdrop, edgeFeather: 0.6)
+            let result = try BackgroundRemover.shared.removeBackground(from: cgImg, backdrop: backdrop, edgeFeather: 0.0)
             let rec = try saveCGImage(result, near: url, suffix: "_detoure", ext: "png", utType: .png, formatLabel: "PNG α")
             return rec
         case .imagePNG:

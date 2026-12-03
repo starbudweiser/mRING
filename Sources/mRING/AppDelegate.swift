@@ -1,5 +1,7 @@
 import AppKit
+import ImageIO
 import SwiftUI
+import UniformTypeIdentifiers
 
 extension NSStatusItem {
     /// Règle Socle « Menu de la barre de menus (plusieurs écrans) » :
@@ -52,6 +54,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let args = ProcessInfo.processInfo.arguments
+        if let rmIdx = args.firstIndex(of: "--test-rmbg"), rmIdx + 2 < args.count {
+            let inPath = args[rmIdx + 1], outPath = args[rmIdx + 2]
+            if let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: inPath) as CFURL, nil),
+               let cg = CGImageSourceCreateImageAtIndex(src, 0, nil),
+               let out = try? BackgroundRemover.shared.removeBackground(from: cg, backdrop: .black, edgeFeather: 0.0),
+               let dest = CGImageDestinationCreateWithURL(URL(fileURLWithPath: outPath) as CFURL, UTType.png.identifier as CFString, 1, nil) {
+                CGImageDestinationAddImage(dest, out, nil)
+                CGImageDestinationFinalize(dest)
+            }
+            NSApp.terminate(nil)
+            return
+        }
         if let capIdx = args.firstIndex(of: "--capture"), capIdx + 1 < args.count {
             let outPath = args[capIdx + 1]
             let isLight = args.contains("light") || args.contains("clair")

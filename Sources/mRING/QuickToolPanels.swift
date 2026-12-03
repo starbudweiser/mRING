@@ -197,7 +197,7 @@ private struct RemoveBgToolView: View {
     @State private var alphaMask: CGImage?
     @State private var previewImage: NSImage?
     @State private var backdropChoice: String = "transparent"
-    @State private var edgeFeather: Double = 0.6
+    @State private var edgeFeather: Double = 0.0
     @State private var isProcessing = false
     @State private var errorMessage: String?
 
