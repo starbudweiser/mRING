@@ -45,6 +45,21 @@ enum WindowChrome {
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.titlebarSeparatorStyle = .none
+        watch(window)
+    }
+
+    private static func watch(_ window: NSWindow) {
+        guard let container = window.standardWindowButton(.closeButton)?.superview?.superview else { return }
+        container.postsFrameChangedNotifications = true
+        NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: container, queue: nil) { [weak window, weak container] _ in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    if let window, let container, abs(container.frame.height - shownHeight) > 0.5 {
+                        placeButtons(window)
+                    }
+                }
+            }
+        }
     }
 
     static func placeButtons(_ window: NSWindow) {

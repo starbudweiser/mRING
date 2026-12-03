@@ -34,7 +34,6 @@ struct MainWindowView: View {
     @ObservedObject var serviceManager = SystemServiceManager.shared
     @ObservedObject var remover = BackgroundRemover.shared
 
-    @State private var selectedTab: NavTab = .wheel
     @State private var previewMode: WheelMode = .convert
     @State private var previewType: MediaKind = .raw
     @State private var activePetalIndex: Int = -1
@@ -73,7 +72,7 @@ struct MainWindowView: View {
             previewType = activePack.mediaKind
         }
         .onReceive(NotificationCenter.default.publisher(for: .mringOpenSettings)) { _ in
-            selectedTab = .settings
+            store.selectedTab = .settings
         }
     }
 
@@ -126,7 +125,7 @@ struct MainWindowView: View {
             VStack(spacing: 4) {
                 ForEach(NavTab.allCases) { tab in
                     Button {
-                        selectedTab = tab
+                        store.selectedTab = tab
                     } label: {
                         HStack(spacing: 11) {
                             ZStack {
@@ -138,7 +137,7 @@ struct MainWindowView: View {
                                     .foregroundColor(.white)
                             }
                             Text(L.t(tab.titleKey))
-                                .font(.system(size: 13, weight: selectedTab == tab ? .semibold : .medium))
+                                .font(.system(size: 13, weight: store.selectedTab == tab ? .semibold : .medium))
                                 .foregroundColor(colors.text)
                                 .lineLimit(1)
                             Spacer()
@@ -155,7 +154,7 @@ struct MainWindowView: View {
                         .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
                         .background(
                             RoundedRectangle(cornerRadius: max(4, r * 0.65), style: .continuous)
-                                .fill(selectedTab == tab ? colors.selected : .clear)
+                                .fill(store.selectedTab == tab ? colors.selected : .clear)
                         )
                         .contentShape(Rectangle())
                     }
@@ -278,7 +277,7 @@ struct MainWindowView: View {
 
     private var contentCard: some View {
         Group {
-            switch selectedTab {
+            switch store.selectedTab {
             case .wheel:      wheelStudioView
             case .packs:      packsView
             case .watched:    watchedFoldersView
@@ -531,7 +530,7 @@ struct MainWindowView: View {
                                 store.settings.activePackID = pack.id
                                 previewMode = pack.mode
                                 previewType = pack.mediaKind == .mixed ? .image : pack.mediaKind
-                                selectedTab = .wheel
+                                store.selectedTab = .wheel
                             }
                             .buttonStyle(FlatPillButtonStyle(colors: colors, primary: isOn, radius: max(4, r * 0.55)))
                         }

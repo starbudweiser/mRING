@@ -50,6 +50,7 @@ final class AppStore: ObservableObject {
         }
     }
     @Published var appliedZoom: Double = 1.0
+    @Published var selectedTab: NavTab = .wheel
     @Published var history: [ConversionRecord] = []
     @Published var activeConversions: Int = 0
     @Published var accessibilityGranted: Bool = false
