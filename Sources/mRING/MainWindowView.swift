@@ -1,0 +1,993 @@
+import AppKit
+import SwiftUI
+
+enum NavTab: String, CaseIterable, Identifiable {
+    case wheel, packs, watched, history, exclusions, settings
+    var id: String { rawValue }
+
+    var titleKey: String { "nav.\(rawValue)" }
+    var symbol: String {
+        switch self {
+        case .wheel:      return "circle.hexagongrid"
+        case .packs:      return "sparkles"
+        case .watched:    return "folder.badge.gearshape"
+        case .history:    return "list.bullet.rectangle"
+        case .exclusions: return "nosign"
+        case .settings:   return "slider.horizontal.3"
+        }
+    }
+    var badgeColor: Color {
+        switch self {
+        case .wheel:      return Color(hex: 0xFF6B35)
+        case .packs:      return Color(hex: 0x5E5CE6)
+        case .watched:    return Color(hex: 0x30B0C7)
+        case .history:    return Color(hex: 0x30D158)
+        case .exclusions: return Color(hex: 0xFF9F0A)
+        case .settings:   return Color(hex: 0xBF5AF2)
+        }
+    }
+}
+
+struct MainWindowView: View {
+    @ObservedObject var store: AppStore
+    @ObservedObject var updater = Updater.shared
+
+    @State private var selectedTab: NavTab = .wheel
+    @State private var previewMode: WheelMode = .convert
+    @State private var previewType: MediaKind = .raw
+    @State private var activePetalIndex: Int = 0
+
+    private var colors: SocleColors { SocleColors(isDark: store.isDarkResolved) }
+    private var r: CGFloat { CGFloat(store.settings.cornerRadius) }
+
+    private var activePack: WheelPack {
+        BuiltinPacks.all.first(where: { $0.id == store.settings.activePackID }) ?? BuiltinPacks.all[0]
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            topBar
+            HStack(spacing: 8) {
+                sidebar
+                contentCard
+            }
+            .padding(8)
+        }
+        .background(colors.bg)
+        .ignoresSafeArea(.container, edges: .top)
+        .preferredColorScheme(store.isDarkResolved ? .dark : .light)
+        .onAppear {
+            previewMode = activePack.mode
+            previewType = activePack.mediaKind
+        }
+    }
+
+    // MARK: - Top Bar (52 px, alignée sur l'axe des boutons de fenêtre, départ à 104 px)
+
+    private var topBar: some View {
+        HStack(spacing: 12) {
+            Spacer().frame(width: 92) // dégage les 3 boutons de fenêtre (total ~104 px avec padding)
+            BrandTitle(colors: colors, size: 15)
+            Rectangle()
+                .fill(colors.border)
+                .frame(width: 1, height: 16)
+
+            HStack(spacing: 7) {
+                Circle()
+                    .fill(store.accessibilityGranted ? colors.success : colors.warning)
+                    .frame(width: 8, height: 8)
+                Text(store.accessibilityGranted ? L.t("status.active") : L.t("status.noAccessibility"))
+                    .font(.system(size: 12))
+                    .foregroundColor(colors.textMuted)
+                    .lineLimit(1)
+            }
+
+            Spacer()
+
+            if !store.accessibilityGranted {
+                Button(L.t("btn.grantAccess")) {
+                    store.eventMonitor.requestAccessibilityPermission()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                        store.refreshAccessibility()
+                    }
+                }
+                .buttonStyle(FlatPillButtonStyle(colors: colors, primary: false, radius: max(4, r * 0.55)))
+            }
+
+            Button(L.t("btn.testWheel")) {
+                store.presentTestWheel()
+            }
+            .buttonStyle(FlatPillButtonStyle(colors: colors, primary: true, radius: max(4, r * 0.55)))
+        }
+        .padding(.horizontal, 18)
+        .frame(height: 52)
+        .background(colors.bg)
+    }
+
+    // MARK: - Sidebar (tuiles 100 % cliquables, icônes généreuses 26 px)
+
+    private var sidebar: some View {
+        VStack(spacing: 12) {
+            VStack(spacing: 4) {
+                ForEach(NavTab.allCases) { tab in
+                    Button {
+                        selectedTab = tab
+                    } label: {
+                        HStack(spacing: 11) {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: max(4, r * 0.45), style: .continuous)
+                                    .fill(tab.badgeColor)
+                                    .frame(width: 26, height: 26)
+                                Image(systemName: tab.symbol)
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundColor(.white)
+                            }
+                            Text(L.t(tab.titleKey))
+                                .font(.system(size: 13, weight: selectedTab == tab ? .semibold : .medium))
+                                .foregroundColor(colors.text)
+                                .lineLimit(1)
+                            Spacer()
+                            if let count = badgeCount(for: tab) {
+                                Text("\(count)")
+                                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                                    .foregroundColor(colors.textMuted)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 2)
+                                    .background(Capsule().fill(colors.control))
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: max(4, r * 0.65), style: .continuous)
+                                .fill(selectedTab == tab ? colors.selected : .clear)
+                        )
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            // Bloc Déclenchement
+            VStack(alignment: .leading, spacing: 6) {
+                Text(L.t("sec.triggers").uppercased())
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundColor(colors.textMuted)
+                    .padding(.horizontal, 4)
+
+                VStack(spacing: 7) {
+                    triggerRow(L.t("trig.rightClick"), badge: rightClickBadge)
+                    triggerRow(L.t("trig.drag"), badge: "⇧ ⌃ ⌥")
+                    triggerRow(L.t("trig.finderDouble"), badge: "2× ⇧")
+                    HStack {
+                        Text(L.t("trig.keepOriginal"))
+                            .font(.system(size: 12))
+                            .foregroundColor(colors.textMuted)
+                        Spacer()
+                        Text(L.t("trig.always"))
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundColor(colors.success)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(colors.success.opacity(0.18)))
+                    }
+                }
+                .padding(10)
+                .background(
+                    RoundedRectangle(cornerRadius: max(4, r * 0.8), style: .continuous)
+                        .fill(colors.sunken)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: max(4, r * 0.8), style: .continuous)
+                                .strokeBorder(colors.border, lineWidth: 0.5)
+                        )
+                )
+            }
+
+            Spacer(minLength: 0)
+
+            // Résumé centré (règle Socle « Encarts de résumé centrés »)
+            VStack(spacing: 6) {
+                Text(L.t("summary.conversions", store.history.count))
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundColor(colors.text)
+                    .multilineTextAlignment(.center)
+                Text(L.t("summary.saved", FileTypeDetector.formatBytes(store.totalSavedBytes)))
+                    .font(.system(size: 11.5))
+                    .foregroundColor(colors.textMuted)
+                    .multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(12)
+            .background(
+                RoundedRectangle(cornerRadius: max(4, r * 0.8), style: .continuous)
+                    .fill(colors.sunken)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: max(4, r * 0.8), style: .continuous)
+                            .strokeBorder(colors.border, lineWidth: 0.5)
+                    )
+            )
+        }
+        .padding(10)
+        .frame(width: 244)
+        .frame(maxHeight: .infinity)
+        .background(
+            RoundedRectangle(cornerRadius: r, style: .continuous)
+                .fill(colors.surfaceRaised)
+                .overlay(
+                    RoundedRectangle(cornerRadius: r, style: .continuous)
+                        .strokeBorder(colors.border, lineWidth: 0.5)
+                )
+        )
+    }
+
+    private var rightClickBadge: String {
+        switch store.settings.rightClickTrigger {
+        case .plainRight: return "Clic droit"
+        case .shiftRight: return "⇧ + Clic D"
+        case .optRight:   return "⌥ + Clic D"
+        case .ctrlRight:  return "⌃ + Clic D"
+        }
+    }
+
+    private func triggerRow(_ label: String, badge: String) -> some View {
+        HStack {
+            Text(label)
+                .font(.system(size: 12))
+                .foregroundColor(colors.text)
+                .lineLimit(1)
+            Spacer()
+            Text(badge)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(colors.text)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(
+                    RoundedRectangle(cornerRadius: max(3, r * 0.35), style: .continuous)
+                        .fill(colors.control)
+                )
+        }
+    }
+
+    private func badgeCount(for tab: NavTab) -> Int? {
+        switch tab {
+        case .packs:      return BuiltinPacks.all.count
+        case .watched:    return store.settings.watchedFolders.count
+        case .history:    return store.history.count
+        case .exclusions: return store.settings.excludedBundleIDs.count
+        default:          return nil
+        }
+    }
+
+    // MARK: - Contenu principal
+
+    private var contentCard: some View {
+        Group {
+            switch selectedTab {
+            case .wheel:      wheelStudioView
+            case .packs:      packsView
+            case .watched:    watchedFoldersView
+            case .history:    historyView
+            case .exclusions: exclusionsView
+            case .settings:   settingsView
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(
+            RoundedRectangle(cornerRadius: r, style: .continuous)
+                .fill(colors.surface)
+                .overlay(
+                    RoundedRectangle(cornerRadius: r, style: .continuous)
+                        .strokeBorder(colors.border, lineWidth: 0.5)
+                )
+        )
+    }
+
+    // MARK: - Vue 1 : Roue et skins (identique à la maquette validée)
+
+    private var wheelStudioView: some View {
+        VStack(spacing: 12) {
+            HStack {
+                segmentedRow(
+                    items: WheelMode.allCases,
+                    selected: previewMode,
+                    title: { L.t($0.labelKey) },
+                    accentActive: true
+                ) { mode in
+                    previewMode = mode
+                    activePetalIndex = 0
+                }
+                Spacer()
+                segmentedRow(
+                    items: [MediaKind.image, .raw, .video, .audio],
+                    selected: previewType,
+                    title: { L.t($0.labelKey) },
+                    accentActive: false
+                ) { kind in
+                    previewType = kind
+                    if let matchingPack = BuiltinPacks.all.first(where: { $0.mediaKind == kind }) {
+                        store.settings.activePackID = matchingPack.id
+                    }
+                    activePetalIndex = 0
+                }
+            }
+
+            HStack(spacing: 12) {
+                // Panneau gauche : contrôles Skin / Thème / Texte + roue interactive native
+                VStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 7) {
+                        controlChipRow(label: L.t("ctrl.skin"), items: WheelSkin.allCases, selected: store.settings.skin, title: { L.t($0.labelKey) }) {
+                            store.settings.skin = $0
+                        }
+                        controlChipRow(label: L.t("ctrl.palette"), items: WheelPalette.allCases, selected: store.settings.palette, title: { L.t($0.labelKey) }) {
+                            store.settings.palette = $0
+                        }
+                        controlChipRow(label: L.t("ctrl.labels"), items: LabelLayout.allCases, selected: store.settings.labelLayout, title: { L.t($0.labelKey) }) {
+                            store.settings.labelLayout = $0
+                        }
+                    }
+
+                    let currentPetals = BuiltinPacks.petals(for: previewType, mode: previewMode, preferredPackID: store.settings.activePackID)
+                    WheelPreviewRepresentable(
+                        petals: currentPetals,
+                        mode: previewMode,
+                        skin: store.settings.skin,
+                        palette: store.settings.palette,
+                        labelLayout: store.settings.labelLayout,
+                        isDark: store.isDarkResolved,
+                        sourceBytes: previewType == .raw ? 62_000_000 : (previewType == .video ? 284_000_000 : 4_800_000),
+                        activePetalIndex: $activePetalIndex
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(
+                    RoundedRectangle(cornerRadius: max(4, r * 0.85), style: .continuous)
+                        .fill(colors.sunken)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: max(4, r * 0.85), style: .continuous)
+                                .strokeBorder(colors.border, lineWidth: 0.5)
+                        )
+                )
+
+                // Panneau droit : Packs + Pétales actifs + Historique récent
+                VStack(spacing: 10) {
+                    // Packs
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text(L.t("pack.title"))
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundColor(colors.text)
+                            Spacer()
+                            Text(L.t("pack.ready", BuiltinPacks.all.count))
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundColor(colors.success)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(colors.success.opacity(0.18)))
+                        }
+                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
+                            ForEach(BuiltinPacks.all) { pack in
+                                let isOn = pack.id == store.settings.activePackID
+                                Button {
+                                    store.settings.activePackID = pack.id
+                                    previewMode = pack.mode
+                                    previewType = pack.mediaKind == .mixed ? .image : pack.mediaKind
+                                    activePetalIndex = 0
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(pack.name)
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundColor(isOn ? colors.onAccent : colors.text)
+                                            .lineLimit(1)
+                                        Text(pack.desc)
+                                            .font(.system(size: 10.5))
+                                            .foregroundColor(isOn ? colors.onAccent.opacity(0.82) : colors.textMuted)
+                                            .lineLimit(1)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 7)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: max(4, r * 0.55), style: .continuous)
+                                            .fill(isOn ? colors.accent : colors.control)
+                                    )
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    .padding(11)
+                    .background(cardBackground)
+
+                    // Pétales actifs
+                    let currentPetals = BuiltinPacks.petals(for: previewType, mode: previewMode, preferredPackID: store.settings.activePackID)
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text(L.t("petals.active", activePack.name))
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundColor(colors.text)
+                            Spacer()
+                            Text(L.t("petals.count", currentPetals.count))
+                                .font(.system(size: 11))
+                                .foregroundColor(colors.textMuted)
+                        }
+                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
+                            ForEach(Array(currentPetals.enumerated()), id: \.element.id) { idx, p in
+                                Button {
+                                    activePetalIndex = idx
+                                } label: {
+                                    HStack(spacing: 7) {
+                                        Circle()
+                                            .fill(Color(hex: p.dotHex))
+                                            .frame(width: 8, height: 8)
+                                        Text(p.title)
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundColor(colors.text)
+                                            .lineLimit(1)
+                                        Spacer()
+                                        Text(p.subtitle)
+                                            .font(.system(size: 11))
+                                            .foregroundColor(colors.textMuted)
+                                            .lineLimit(1)
+                                    }
+                                    .padding(.horizontal, 9)
+                                    .frame(maxWidth: .infinity, minHeight: 32)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: max(4, r * 0.55), style: .continuous)
+                                            .fill(idx == activePetalIndex ? colors.selected : colors.control)
+                                    )
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    .padding(11)
+                    .background(cardBackground)
+
+                    // Conversions récentes
+                    VStack(alignment: .leading, spacing: 7) {
+                        HStack {
+                            Text(L.t("history.recent"))
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundColor(colors.text)
+                            Spacer()
+                            Text(L.t("history.today"))
+                                .font(.system(size: 11))
+                                .foregroundColor(colors.textMuted)
+                        }
+                        if store.history.isEmpty {
+                            Text(L.t("history.empty"))
+                                .font(.system(size: 11.5))
+                                .foregroundColor(colors.textMuted)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.vertical, 6)
+                        } else {
+                            ForEach(store.history.prefix(3)) { rec in
+                                historyRow(rec)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(11)
+                    .frame(maxHeight: .infinity)
+                    .background(cardBackground)
+                }
+                .frame(width: 340)
+            }
+        }
+    }
+
+    // MARK: - Vue 2 : Packs et recettes
+
+    private var packsView: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(L.t("pack.title"))
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(colors.text)
+
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                    ForEach(BuiltinPacks.all) { pack in
+                        let isOn = pack.id == store.settings.activePackID
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Text(pack.name)
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundColor(colors.text)
+                                Spacer()
+                                Text(L.t(pack.mediaKind.labelKey))
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundColor(colors.accentText)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(Capsule().fill(colors.control))
+                            }
+                            Text(pack.desc)
+                                .font(.system(size: 12))
+                                .foregroundColor(colors.textMuted)
+
+                            HStack(spacing: 6) {
+                                ForEach(pack.petals.prefix(4)) { p in
+                                    Text(p.title)
+                                        .font(.system(size: 10.5, weight: .semibold))
+                                        .foregroundColor(colors.text)
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 3)
+                                        .background(Capsule().fill(colors.sunken))
+                                }
+                            }
+
+                            Spacer(minLength: 4)
+                            Button(isOn ? "✓ Actif" : L.t("btn.choose")) {
+                                store.settings.activePackID = pack.id
+                                previewMode = pack.mode
+                                previewType = pack.mediaKind == .mixed ? .image : pack.mediaKind
+                                selectedTab = .wheel
+                            }
+                            .buttonStyle(FlatPillButtonStyle(colors: colors, primary: isOn, radius: max(4, r * 0.55)))
+                        }
+                        .padding(14)
+                        .background(cardBackground)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Vue 3 : Dossiers surveillés
+
+    private var watchedFoldersView: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(L.t("watched.title"))
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(colors.text)
+                Spacer()
+                Button(L.t("btn.addFolder")) {
+                    pickWatchedFolder()
+                }
+                .buttonStyle(FlatPillButtonStyle(colors: colors, primary: true, radius: max(4, r * 0.55)))
+            }
+
+            if store.settings.watchedFolders.isEmpty {
+                Text(L.t("watched.empty"))
+                    .font(.system(size: 13))
+                    .foregroundColor(colors.textMuted)
+                    .padding(20)
+                    .frame(maxWidth: .infinity)
+                    .background(cardBackground)
+            } else {
+                ScrollView {
+                    VStack(spacing: 8) {
+                        ForEach($store.settings.watchedFolders) { $folder in
+                            HStack(spacing: 12) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(URL(fileURLWithPath: folder.path).lastPathComponent)
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundColor(colors.text)
+                                        .lineLimit(1)
+                                    Text("\(folder.path) · \(L.t(folder.sourceKind.labelKey)) → \(folder.targetOperation.rawValue)")
+                                        .font(.system(size: 11.5))
+                                        .foregroundColor(colors.textMuted)
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                                Toggle("", isOn: $folder.enabled).labelsHidden()
+                                Button {
+                                    store.settings.watchedFolders.removeAll { $0.id == folder.id }
+                                } label: {
+                                    Image(systemName: "trash")
+                                        .foregroundColor(colors.danger)
+                                        .frame(width: 28, height: 28)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(12)
+                            .background(cardBackground)
+                        }
+                    }
+                }
+            }
+            Spacer()
+        }
+    }
+
+    // MARK: - Vue 4 : Historique
+
+    private var historyView: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(L.t("history.recent"))
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(colors.text)
+                Spacer()
+                if !store.history.isEmpty {
+                    Button(L.t("btn.clearHistory")) {
+                        store.clearHistory()
+                    }
+                    .buttonStyle(FlatPillButtonStyle(colors: colors, primary: false, radius: max(4, r * 0.55)))
+                }
+            }
+
+            if store.history.isEmpty {
+                Text(L.t("history.empty"))
+                    .font(.system(size: 13))
+                    .foregroundColor(colors.textMuted)
+                    .padding(20)
+                    .frame(maxWidth: .infinity)
+                    .background(cardBackground)
+            } else {
+                ScrollView {
+                    VStack(spacing: 6) {
+                        ForEach(store.history) { rec in
+                            historyRow(rec)
+                        }
+                    }
+                }
+            }
+            Spacer()
+        }
+    }
+
+    // MARK: - Vue 5 : Applications exclues
+
+    private var exclusionsView: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(L.t("exclusions.title"))
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundColor(colors.text)
+                    Text(L.t("exclusions.desc"))
+                        .font(.system(size: 12))
+                        .foregroundColor(colors.textMuted)
+                }
+                Spacer()
+                Button(L.t("btn.addExclusion")) {
+                    pickExcludedApp()
+                }
+                .buttonStyle(FlatPillButtonStyle(colors: colors, primary: true, radius: max(4, r * 0.55)))
+            }
+
+            ScrollView {
+                VStack(spacing: 6) {
+                    ForEach(store.settings.excludedBundleIDs, id: \.self) { bid in
+                        HStack {
+                            Text(bid)
+                                .font(.system(size: 12.5, design: .monospaced))
+                                .foregroundColor(colors.text)
+                            Spacer()
+                            Button {
+                                store.settings.excludedBundleIDs.removeAll { $0 == bid }
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .foregroundColor(colors.textMuted)
+                                    .frame(width: 28, height: 28)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(cardBackground)
+                    }
+                }
+            }
+            Spacer()
+        }
+    }
+
+    // MARK: - Vue 6 : Réglages + Mise à jour
+
+    private var settingsView: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(L.t("nav.settings"))
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(colors.text)
+
+                // Apparence
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(L.t("settings.appearance"))
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundColor(colors.textMuted)
+
+                    HStack {
+                        Text(L.t("settings.theme"))
+                            .font(.system(size: 13))
+                            .foregroundColor(colors.text)
+                        Spacer()
+                        segmentedRow(
+                            items: AppThemeMode.allCases,
+                            selected: store.settings.themeMode,
+                            title: { L.t("settings.theme.\($0.rawValue)") },
+                            accentActive: true
+                        ) {
+                            store.settings.themeMode = $0
+                        }
+                    }
+
+                    HStack {
+                        Text(L.t("settings.radius"))
+                            .font(.system(size: 13))
+                            .foregroundColor(colors.text)
+                        Spacer()
+                        Slider(value: $store.settings.cornerRadius, in: 0...24, step: 1)
+                            .frame(width: 180)
+                            .tint(colors.accent)
+                        Text("\(Int(store.settings.cornerRadius)) px")
+                            .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                            .foregroundColor(colors.accentText)
+                            .frame(width: 44, alignment: .trailing)
+                    }
+                }
+                .padding(14)
+                .background(cardBackground)
+
+                // Comportement & déclenchement
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(L.t("settings.behavior"))
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundColor(colors.textMuted)
+
+                    HStack {
+                        Text(L.t("settings.triggerMode"))
+                            .font(.system(size: 13))
+                            .foregroundColor(colors.text)
+                        Spacer()
+                        Picker("", selection: $store.settings.rightClickTrigger) {
+                            ForEach(RightClickTrigger.allCases) { trig in
+                                Text(L.t(trig.labelKey)).tag(trig)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(width: 240)
+                    }
+
+                    Toggle(L.t("settings.showDock"), isOn: $store.settings.showInDock)
+                        .font(.system(size: 13))
+                        .foregroundColor(colors.text)
+                        .tint(colors.accent)
+                }
+                .padding(14)
+                .background(cardBackground)
+
+                // Moteurs locaux détectés
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(L.t("settings.engines"))
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundColor(colors.textMuted)
+
+                    engineRow(L.t("settings.ffmpeg"), available: ConversionEngine.ffmpegURL != nil)
+                    engineRow(L.t("settings.dng"), available: ConversionEngine.dngConverterURL != nil)
+                }
+                .padding(14)
+                .background(cardBackground)
+
+                // Mises à jour automatiques (règle Socle)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(L.t("upd.title"))
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundColor(colors.textMuted)
+
+                    Toggle(L.t("upd.auto"), isOn: $store.settings.autoUpdate)
+                        .font(.system(size: 13))
+                        .foregroundColor(colors.text)
+                        .tint(colors.accent)
+
+                    HStack {
+                        Text(updaterStatusText)
+                            .font(.system(size: 12))
+                            .foregroundColor(colors.textMuted)
+                        Spacer()
+                        if case .available = updater.state {
+                            Button(L.t("upd.install")) {
+                                Task { await updater.install() }
+                            }
+                            .buttonStyle(FlatPillButtonStyle(colors: colors, primary: true, radius: max(4, r * 0.55)))
+                        } else {
+                            Button(L.t("upd.check")) {
+                                Task { await updater.check() }
+                            }
+                            .buttonStyle(FlatPillButtonStyle(colors: colors, primary: false, radius: max(4, r * 0.55)))
+                        }
+                    }
+                }
+                .padding(14)
+                .background(cardBackground)
+            }
+        }
+    }
+
+    private var updaterStatusText: String {
+        switch updater.state {
+        case .idle:               return "v\(updater.currentVersion)"
+        case .checking:           return L.t("upd.checking")
+        case .upToDate:           return L.t("upd.upToDate")
+        case .available(let v):   return L.t("upd.available", v)
+        case .downloading:        return L.t("upd.downloading")
+        case .failed(let msg):    return msg
+        }
+    }
+
+    private func engineRow(_ name: String, available: Bool) -> some View {
+        HStack {
+            Text(name)
+                .font(.system(size: 13))
+                .foregroundColor(colors.text)
+            Spacer()
+            Text(available ? L.t("settings.available") : L.t("settings.missing"))
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(available ? colors.success : colors.warning)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(Capsule().fill((available ? colors.success : colors.warning).opacity(0.18)))
+        }
+    }
+
+    // MARK: - Helpers UI
+
+    private var cardBackground: some View {
+        RoundedRectangle(cornerRadius: max(4, r * 0.85), style: .continuous)
+            .fill(colors.surfaceRaised)
+            .overlay(
+                RoundedRectangle(cornerRadius: max(4, r * 0.85), style: .continuous)
+                    .strokeBorder(colors.border, lineWidth: 0.5)
+            )
+    }
+
+    private func historyRow(_ rec: ConversionRecord) -> some View {
+        let pct = rec.inputBytes > 0 ? Int(((Double(rec.outputBytes - rec.inputBytes) / Double(rec.inputBytes)) * 100.0).rounded()) : 0
+        return Button {
+            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: rec.outputPath)])
+        } label: {
+            HStack(spacing: 8) {
+                Text("\(rec.sourceName) → \(rec.targetFormat)")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(colors.text)
+                    .lineLimit(1)
+                    .layoutPriority(1)
+                Spacer()
+                Text("\(FileTypeDetector.formatBytes(rec.inputBytes)) → \(FileTypeDetector.formatBytes(rec.outputBytes))")
+                    .font(.system(size: 11).monospacedDigit())
+                    .foregroundColor(colors.textMuted)
+                    .lineLimit(1)
+                if pct < 0 {
+                    Text("\(pct) %")
+                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        .foregroundColor(colors.success)
+                }
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: max(4, r * 0.55), style: .continuous)
+                    .fill(colors.sunken)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func segmentedRow<T: Hashable>(
+        items: [T],
+        selected: T,
+        title: @escaping (T) -> String,
+        accentActive: Bool,
+        onPick: @escaping (T) -> Void
+    ) -> some View {
+        HStack(spacing: 2) {
+            ForEach(items, id: \.self) { item in
+                let isOn = item == selected
+                Button {
+                    onPick(item)
+                } label: {
+                    Text(title(item))
+                        .font(.system(size: 12, weight: isOn ? .semibold : .medium))
+                        .foregroundColor(isOn ? (accentActive ? colors.onAccent : colors.text) : colors.textMuted)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 5)
+                        .background(
+                            Capsule().fill(isOn ? (accentActive ? colors.accent : colors.controlHover) : .clear)
+                        )
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(3)
+        .background(
+            Capsule()
+                .fill(colors.sunken)
+                .overlay(Capsule().strokeBorder(colors.border, lineWidth: 0.5))
+        )
+    }
+
+    private func controlChipRow<T: Hashable>(
+        label: String,
+        items: [T],
+        selected: T,
+        title: @escaping (T) -> String,
+        onPick: @escaping (T) -> Void
+    ) -> some View {
+        HStack(spacing: 6) {
+            Text(label.uppercased())
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundColor(colors.textMuted)
+                .frame(width: 52, alignment: .leading)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 5) {
+                    ForEach(items, id: \.self) { item in
+                        let isOn = item == selected
+                        Button {
+                            onPick(item)
+                        } label: {
+                            Text(title(item))
+                                .font(.system(size: 11.5, weight: isOn ? .semibold : .medium))
+                                .foregroundColor(isOn ? colors.onAccent : colors.textMuted)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(
+                                    Capsule()
+                                        .fill(isOn ? colors.accent : colors.surfaceRaised)
+                                        .overlay(Capsule().strokeBorder(isOn ? .clear : colors.border, lineWidth: 0.5))
+                                )
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+
+    private func pickWatchedFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        if panel.runModal() == .OK, let url = panel.url {
+            let wf = WatchedFolder(id: UUID(), path: url.path, sourceKind: .image, targetOperation: .imageJPG, quality: 0.85, enabled: true)
+            store.settings.watchedFolders.append(wf)
+        }
+    }
+
+    private func pickExcludedApp() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.allowedContentTypes = [.application]
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        if panel.runModal() == .OK, let url = panel.url,
+           let bundle = Bundle(url: url),
+           let bid = bundle.bundleIdentifier,
+           !store.settings.excludedBundleIDs.contains(bid) {
+            store.settings.excludedBundleIDs.append(bid)
+        }
+    }
+}
+
+struct FlatPillButtonStyle: ButtonStyle {
+    let colors: SocleColors
+    let primary: Bool
+    let radius: CGFloat
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 12, weight: primary ? .semibold : .medium))
+            .foregroundColor(primary ? colors.onAccent : colors.text)
+            .padding(.horizontal, 13)
+            .frame(height: 32)
+            .background(
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .fill(primary ? colors.accent : colors.control)
+                    .opacity(configuration.isPressed ? 0.84 : 1.0)
+            )
+            .contentShape(Rectangle())
+    }
+}

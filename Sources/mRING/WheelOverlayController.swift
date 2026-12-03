@@ -1,0 +1,628 @@
+import AppKit
+import SwiftUI
+
+enum WheelHit: Equatable {
+    case outside
+    case hub
+    case petal(Int)
+    case subPetal(Int, Int)
+}
+
+/// Vue native CoreGraphics haute précision pour la roue radiale (utilisée à la fois dans le panneau flottant et l'aperçu).
+final class WheelCanvasView: NSView {
+    var petals: [WheelPetal] = [] { didSet { needsDisplay = true } }
+    var mode: WheelMode = .convert { didSet { needsDisplay = true } }
+    var skin: WheelSkin = .petales { didSet { needsDisplay = true } }
+    var palette: WheelPalette = .socle { didSet { needsDisplay = true } }
+    var labelLayout: LabelLayout = .curved { didSet { needsDisplay = true } }
+    var isDark: Bool = true { didSet { needsDisplay = true } }
+    var sourceBytes: Int64 = 4_800_000 { didSet { needsDisplay = true } }
+    var fileCount: Int = 1 { didSet { needsDisplay = true } }
+
+    var activePetalIndex: Int = 0 { didSet { needsDisplay = true } }
+    var activeSubIndex: Int = -1 { didSet { needsDisplay = true } }
+
+    var onSelect: ((WheelPetal, SubPreset?) -> Void)?
+    var onHoverChange: ((Int, Int) -> Void)?
+    var onCancel: (() -> Void)?
+
+    private var trackingArea: NSTrackingArea?
+
+    override var isFlipped: Bool { false }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = trackingArea {
+            removeTrackingArea(existing)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        updateHover(at: convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        updateHover(at: convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        triggerSelection(at: convert(event.locationInWindow, from: nil))
+    }
+
+    override func rightMouseUp(with event: NSEvent) {
+        triggerSelection(at: convert(event.locationInWindow, from: nil))
+    }
+
+    private func updateHover(at point: CGPoint) {
+        let hit = hitTestWheel(at: point)
+        switch hit {
+        case .petal(let idx):
+            if activePetalIndex != idx || activeSubIndex != -1 {
+                activePetalIndex = idx
+                activeSubIndex = -1
+                onHoverChange?(idx, -1)
+            }
+        case .subPetal(let pIdx, let sIdx):
+            if activePetalIndex != pIdx || activeSubIndex != sIdx {
+                activePetalIndex = pIdx
+                activeSubIndex = sIdx
+                onHoverChange?(pIdx, sIdx)
+            }
+        default:
+            break
+        }
+    }
+
+    private func triggerSelection(at point: CGPoint) {
+        let hit = hitTestWheel(at: point)
+        switch hit {
+        case .petal(let idx) where idx < petals.count:
+            onSelect?(petals[idx], nil)
+        case .subPetal(let pIdx, let sIdx) where pIdx < petals.count && sIdx < petals[pIdx].subPresets.count:
+            onSelect?(petals[pIdx], petals[pIdx].subPresets[sIdx])
+        case .outside, .hub:
+            onCancel?()
+        default:
+            break
+        }
+    }
+
+    func hitTestWheel(at pt: CGPoint) -> WheelHit {
+        guard !petals.isEmpty else { return .outside }
+        let center = CGPoint(x: bounds.midX, y: bounds.midY)
+        let scale = min(bounds.width, bounds.height) / 428.0
+        let dx = (pt.x - center.x) / max(0.01, scale)
+        let dy = (pt.y - center.y) / max(0.01, scale)
+        let dist = hypot(dx, dy)
+
+        if skin == .orbital {
+            if dist <= WheelGeometry.hubRadius { return .hub }
+            let n = petals.count
+            let step = 360.0 / CGFloat(n)
+            let startOffset = -step / 2.0
+
+            // Vérifie d'abord les sous-pastilles actives
+            if activePetalIndex >= 0 && activePetalIndex < n {
+                let subs = petals[activePetalIndex].subPresets
+                let centerDeg = startOffset + (CGFloat(activePetalIndex) + 0.5) * step
+                let subStep: CGFloat = 21.0
+                let startDeg = centerDeg - (CGFloat(subs.count - 1) * subStep) / 2.0
+                for j in 0..<subs.count {
+                    let deg = startDeg + CGFloat(j) * subStep
+                    let sp = WheelGeometry.point(center: .zero, radius: WheelGeometry.orbitalSubRingRadius, clockDeg: deg)
+                    if hypot(dx - sp.x, dy - sp.y) <= WheelGeometry.orbitalSubNodeRadius + 3 {
+                        return .subPetal(activePetalIndex, j)
+                    }
+                }
+            }
+
+            for i in 0..<n {
+                let deg = startOffset + (CGFloat(i) + 0.5) * step
+                let np = WheelGeometry.point(center: .zero, radius: WheelGeometry.orbitalRingRadius, clockDeg: deg)
+                if hypot(dx - np.x, dy - np.y) <= WheelGeometry.orbitalNodeRadius + 4 {
+                    return .petal(i)
+                }
+            }
+            return .outside
+        }
+
+        // Skins sectoriels
+        let hubR = WheelGeometry.hubRadius
+        if dist <= hubR { return .hub }
+
+        let isCont = skin == .anneau
+        let isInst = skin == .instrument
+        let gapRing: CGFloat = isCont ? 0 : (isInst ? 3 : 5)
+        let rIn = hubR + (isCont ? 0 : gapRing)
+        let rOut = WheelGeometry.ring1Outer
+        let sIn = rOut + (isCont ? 1 : gapRing)
+        let sOut = labelLayout == .curved ? WheelGeometry.ring2OuterCurved : WheelGeometry.ring2OuterHorizontal
+
+        // Angle horaire (0° = 12 h)
+        let rawClock = WheelGeometry.normalizedDeg(90.0 - atan2(dy, dx) * 180.0 / .pi)
+        let n = petals.count
+        let step = 360.0 / CGFloat(n)
+
+        if dist >= rIn && dist <= rOut {
+            let shifted = WheelGeometry.normalizedDeg(rawClock + step / 2.0)
+            let idx = Int(shifted / step) % n
+            return .petal(idx)
+        }
+
+        if dist >= sIn && dist <= sOut, activePetalIndex >= 0 && activePetalIndex < n {
+            let subs = petals[activePetalIndex].subPresets
+            let sectors = WheelGeometry.subSectorAngles(petalIndex: activePetalIndex, petalCount: n, subCount: subs.count)
+            for (j, sec) in sectors.enumerated() {
+                let a1 = WheelGeometry.normalizedDeg(sec.a1)
+                let a2 = WheelGeometry.normalizedDeg(sec.a2)
+                if a1 < a2 {
+                    if rawClock >= a1 && rawClock <= a2 { return .subPetal(activePetalIndex, j) }
+                } else {
+                    if rawClock >= a1 || rawClock <= a2 { return .subPetal(activePetalIndex, j) }
+                }
+            }
+        }
+
+        return .outside
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext, !petals.isEmpty else { return }
+        ctx.setAllowsAntialiasing(true)
+        ctx.setShouldAntialias(true)
+
+        let scale = min(bounds.width, bounds.height) / 428.0
+        ctx.saveGState()
+        ctx.translateBy(x: bounds.midX, y: bounds.midY)
+        ctx.scaleBy(x: scale, y: scale)
+
+        let colors = WheelColors.resolve(palette: palette, isDark: isDark)
+        let isMono = skin == .instrument
+        let fontTitle = isMono ? NSFont.monospacedSystemFont(ofSize: 12, weight: .bold) : NSFont.systemFont(ofSize: 12, weight: .bold)
+        let fontSub = isMono ? NSFont.monospacedSystemFont(ofSize: 9.5, weight: .medium) : NSFont.systemFont(ofSize: 9.5, weight: .medium)
+        let fontSubRing = isMono ? NSFont.monospacedSystemFont(ofSize: 10.5, weight: .semibold) : NSFont.systemFont(ofSize: 10.5, weight: .semibold)
+
+        let n = petals.count
+        let step = 360.0 / CGFloat(n)
+        let startOffset = -step / 2.0
+        let safeActive = min(max(0, activePetalIndex), n - 1)
+
+        if skin == .orbital {
+            drawOrbital(ctx: ctx, colors: colors, fontTitle: fontTitle, fontSub: fontSub, fontSubRing: fontSubRing, step: step, startOffset: startOffset, activeIdx: safeActive)
+        } else {
+            drawSectored(ctx: ctx, colors: colors, fontTitle: fontTitle, fontSub: fontSub, fontSubRing: fontSubRing, step: step, startOffset: startOffset, activeIdx: safeActive)
+        }
+
+        drawHub(ctx: ctx, colors: colors, activeIdx: safeActive, isMono: isMono)
+        ctx.restoreGState()
+    }
+
+    private func drawOrbital(
+        ctx: CGContext,
+        colors: WheelColors,
+        fontTitle: NSFont,
+        fontSub: NSFont,
+        fontSubRing: NSFont,
+        step: CGFloat,
+        startOffset: CGFloat,
+        activeIdx: Int
+    ) {
+        let orbitR = WheelGeometry.orbitalRingRadius
+        let nodeR = WheelGeometry.orbitalNodeRadius
+        let subOrbitR = WheelGeometry.orbitalSubRingRadius
+        let subR = WheelGeometry.orbitalSubNodeRadius
+
+        // Anneau guide orbital 1 px
+        ctx.setStrokeColor(colors.stroke.cgColor)
+        ctx.setLineWidth(1)
+        ctx.strokeEllipse(in: CGRect(x: -orbitR, y: -orbitR, width: orbitR * 2, height: orbitR * 2))
+
+        // Sous-pastilles orbitales
+        let subs = petals[activeIdx].subPresets
+        if !subs.isEmpty {
+            let centerDeg = startOffset + (CGFloat(activeIdx) + 0.5) * step
+            let subStep: CGFloat = 21.0
+            let startDeg = centerDeg - (CGFloat(subs.count - 1) * subStep) / 2.0
+
+            let p1 = WheelGeometry.point(center: .zero, radius: orbitR + nodeR, clockDeg: centerDeg)
+            let p2 = WheelGeometry.point(center: .zero, radius: subOrbitR - subR, clockDeg: centerDeg)
+            ctx.setStrokeColor(colors.accent.cgColor)
+            ctx.setLineWidth(1.5)
+            ctx.move(to: p1)
+            ctx.addLine(to: p2)
+            ctx.strokePath()
+
+            for (j, s) in subs.enumerated() {
+                let deg = startDeg + CGFloat(j) * subStep
+                let c = WheelGeometry.point(center: .zero, radius: subOrbitR, clockDeg: deg)
+                let isSub = j == activeSubIndex
+                let rect = CGRect(x: c.x - subR, y: c.y - subR, width: subR * 2, height: subR * 2)
+                ctx.setFillColor((isSub ? colors.accent : colors.subBg).cgColor)
+                ctx.fillEllipse(in: rect)
+                ctx.setStrokeColor((isSub ? colors.accent : colors.stroke).cgColor)
+                ctx.setLineWidth(1)
+                ctx.strokeEllipse(in: rect)
+
+                WheelGeometry.drawWrappedHorizontalText(
+                    text: s.label,
+                    center: c,
+                    font: NSFont.systemFont(ofSize: 9.5, weight: .semibold),
+                    color: isSub ? colors.onAccent : colors.text
+                )
+            }
+        }
+
+        // Pastilles principales
+        for (i, petal) in petals.enumerated() {
+            let deg = startOffset + (CGFloat(i) + 0.5) * step
+            let c = WheelGeometry.point(center: .zero, radius: orbitR, clockDeg: deg)
+            let isAct = i == activeIdx
+            let rect = CGRect(x: c.x - nodeR, y: c.y - nodeR, width: nodeR * 2, height: nodeR * 2)
+            ctx.setFillColor((isAct ? colors.accent : colors.petalBg).cgColor)
+            ctx.fillEllipse(in: rect)
+            ctx.setStrokeColor((isAct ? colors.accent : colors.stroke).cgColor)
+            ctx.setLineWidth(1)
+            ctx.strokeEllipse(in: rect)
+
+            let tColor = isAct ? colors.onAccent : colors.text
+            let sColor = isAct ? colors.onAccent.withAlphaComponent(0.85) : colors.textMuted
+            drawCenteredText(petal.title, at: CGPoint(x: c.x, y: c.y + 6), font: fontTitle, color: tColor)
+            drawCenteredText(petal.subtitle, at: CGPoint(x: c.x, y: c.y - 8), font: fontSub, color: sColor)
+        }
+    }
+
+    private func drawSectored(
+        ctx: CGContext,
+        colors: WheelColors,
+        fontTitle: NSFont,
+        fontSub: NSFont,
+        fontSubRing: NSFont,
+        step: CGFloat,
+        startOffset: CGFloat,
+        activeIdx: Int
+    ) {
+        let isCont = skin == .anneau
+        let isInst = skin == .instrument
+        let hubR = WheelGeometry.hubRadius
+        let gapRing: CGFloat = isCont ? 0 : (isInst ? 3 : 5)
+        let gapSec: CGFloat  = isCont ? 0 : (isInst ? 3 : 5)
+        let cornerR: CGFloat = isCont ? 0 : (isInst ? 0 : 9)
+        let subCornerR: CGFloat = isCont ? 0 : (isInst ? 0 : 7)
+
+        let rIn = hubR + (isCont ? 0 : gapRing)
+        let rOut = WheelGeometry.ring1Outer
+        let sIn = rOut + (isCont ? 1 : gapRing)
+        let sOut = labelLayout == .curved ? WheelGeometry.ring2OuterCurved : WheelGeometry.ring2OuterHorizontal
+
+        if isInst {
+            ctx.saveGState()
+            ctx.setStrokeColor(colors.stroke.cgColor)
+            ctx.setLineWidth(1)
+            ctx.setLineDash(phase: 0, lengths: [2, 6])
+            let rr = sOut + 10
+            ctx.strokeEllipse(in: CGRect(x: -rr, y: -rr, width: rr * 2, height: rr * 2))
+            ctx.setLineDash(phase: 0, lengths: [])
+            for k in 0..<12 {
+                let deg = CGFloat(k) * 30.0
+                let p1 = WheelGeometry.point(center: .zero, radius: sOut + 6, clockDeg: deg)
+                let p2 = WheelGeometry.point(center: .zero, radius: sOut + 13, clockDeg: deg)
+                ctx.move(to: p1)
+                ctx.addLine(to: p2)
+            }
+            ctx.strokePath()
+            ctx.restoreGState()
+        }
+
+        // Anneau 1 : pétales principaux
+        for (i, petal) in petals.enumerated() {
+            let a1 = startOffset + CGFloat(i) * step
+            let a2 = startOffset + CGFloat(i + 1) * step
+            let mid = (a1 + a2) / 2.0
+            let isAct = i == activeIdx
+
+            let path = WheelGeometry.exactSectorPath(center: .zero, rIn: rIn, rOut: rOut, a1Deg: a1, a2Deg: a2, gapPx: gapSec, cornerR: cornerR)
+            ctx.addPath(path)
+            ctx.setFillColor((isAct ? colors.accent : colors.petalBg).cgColor)
+            ctx.fillPath()
+
+            ctx.addPath(path)
+            ctx.setStrokeColor((isAct ? colors.accent : colors.stroke).cgColor)
+            ctx.setLineWidth(1)
+            ctx.strokePath()
+
+            let tColor = isAct ? colors.onAccent : colors.text
+            let sColor = isAct ? colors.onAccent.withAlphaComponent(0.85) : colors.textMuted
+            let rMid = (rIn + rOut) / 2.0
+
+            if labelLayout == .curved {
+                let normMid = WheelGeometry.normalizedDeg(mid)
+                let isBottom = normMid > 90 && normMid < 270
+                let rTitle = isBottom ? (rMid - 8) : (rMid + 8)
+                let rSub = isBottom ? (rMid + 8) : (rMid - 8)
+                WheelGeometry.drawCurvedText(in: ctx, text: petal.title, center: .zero, radius: rTitle, midDeg: mid, font: fontTitle, color: tColor)
+                WheelGeometry.drawCurvedText(in: ctx, text: petal.subtitle, center: .zero, radius: rSub, midDeg: mid, font: fontSub, color: sColor)
+            } else {
+                let c = WheelGeometry.point(center: .zero, radius: rMid, clockDeg: mid)
+                drawCenteredText(petal.title, at: CGPoint(x: c.x, y: c.y + 6), font: fontTitle, color: tColor)
+                drawCenteredText(petal.subtitle, at: CGPoint(x: c.x, y: c.y - 8), font: fontSub, color: sColor)
+            }
+        }
+
+        // Anneau 2 : sous-pétales du pétale actif
+        let subs = petals[activeIdx].subPresets
+        if !subs.isEmpty {
+            let sectors = WheelGeometry.subSectorAngles(petalIndex: activeIdx, petalCount: petals.count, subCount: subs.count)
+            for (j, sec) in sectors.enumerated() {
+                let isSub = j == activeSubIndex
+                let path = WheelGeometry.exactSectorPath(center: .zero, rIn: sIn, rOut: sOut, a1Deg: sec.a1, a2Deg: sec.a2, gapPx: gapSec, cornerR: subCornerR)
+                ctx.addPath(path)
+                ctx.setFillColor((isSub ? colors.accent : colors.subBg).cgColor)
+                ctx.fillPath()
+
+                ctx.addPath(path)
+                ctx.setStrokeColor((isSub ? colors.accent : colors.stroke).cgColor)
+                ctx.setLineWidth(1)
+                ctx.strokePath()
+
+                let srMid = (sIn + sOut) / 2.0
+                let lblColor = isSub ? colors.onAccent : colors.text
+                if labelLayout == .curved {
+                    WheelGeometry.drawCurvedText(in: ctx, text: subs[j].label, center: .zero, radius: srMid, midDeg: sec.mid, font: fontSubRing, color: lblColor)
+                } else {
+                    let c = WheelGeometry.point(center: .zero, radius: srMid, clockDeg: sec.mid)
+                    WheelGeometry.drawWrappedHorizontalText(text: subs[j].label, center: c, font: fontSubRing, color: lblColor)
+                }
+            }
+        }
+    }
+
+    private func drawHub(ctx: CGContext, colors: WheelColors, activeIdx: Int, isMono: Bool) {
+        let r = skin == .orbital ? 58.0 : WheelGeometry.hubRadius
+        let rect = CGRect(x: -r, y: -r, width: r * 2, height: r * 2)
+        ctx.setFillColor(colors.hubBg.cgColor)
+        ctx.fillEllipse(in: rect)
+        ctx.setStrokeColor(colors.stroke.cgColor)
+        ctx.setLineWidth(1)
+        ctx.strokeEllipse(in: rect)
+
+        let petal = petals[activeIdx]
+        let sub = (activeSubIndex >= 0 && activeSubIndex < petal.subPresets.count) ? petal.subPresets[activeSubIndex] : nil
+        let ratio = sub?.ratioEstimate ?? petal.defaultRatio
+        let estBytes = Int64(Double(sourceBytes) * ratio)
+        let pct = Int(((ratio - 1.0) * 100.0).rounded())
+        let estLabel: String
+        if ratio == 1.0 {
+            estLabel = fileCount > 1 ? L.t("wheel.filesCount", fileCount) : FileTypeDetector.formatBytes(sourceBytes)
+        } else if pct < 0 {
+            estLabel = "~\(FileTypeDetector.formatBytes(estBytes)) (\(pct) %)"
+        } else {
+            estLabel = "~\(FileTypeDetector.formatBytes(estBytes))"
+        }
+
+        let title = sub != nil ? "\(petal.title) · \(sub!.label)" : petal.title
+        let fMode = isMono ? NSFont.monospacedSystemFont(ofSize: 9.5, weight: .semibold) : NSFont.systemFont(ofSize: 9.5, weight: .semibold)
+        let fTitle = isMono ? NSFont.monospacedSystemFont(ofSize: 13, weight: .bold) : NSFont.systemFont(ofSize: 13, weight: .bold)
+        let fEst = isMono ? NSFont.monospacedSystemFont(ofSize: 10, weight: .semibold) : NSFont.systemFont(ofSize: 10, weight: .semibold)
+
+        drawCenteredText(mode.shortBadge, at: CGPoint(x: 0, y: 20), font: fMode, color: colors.textMuted)
+        drawCenteredText(title, at: CGPoint(x: 0, y: 0), font: fTitle, color: colors.text)
+        drawCenteredText(estLabel, at: CGPoint(x: 0, y: -20), font: fEst, color: colors.estText)
+    }
+
+    private func drawCenteredText(_ text: String, at point: CGPoint, font: NSFont, color: NSColor) {
+        let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
+        let ns = text as NSString
+        let sz = ns.size(withAttributes: attrs)
+        ns.draw(at: CGPoint(x: point.x - sz.width / 2.0, y: point.y - sz.height / 2.0), withAttributes: attrs)
+    }
+}
+
+/// Panneau flottant non-activant pour afficher la roue directement sous le curseur sans voler le focus.
+@MainActor
+final class WheelOverlayController {
+    private var panel: NSPanel?
+    private var canvas: WheelCanvasView?
+    private var keyMonitor: Any?
+    private var clickMonitor: Any?
+
+    func show(
+        at screenPoint: NSPoint,
+        urls: [URL],
+        mediaKind: MediaKind,
+        mode: WheelMode,
+        settings: AppSettings,
+        isDark: Bool,
+        onSelect: @escaping (WheelPetal, SubPreset?) -> Void
+    ) {
+        hide()
+
+        let size: CGFloat = 436
+        let screen = NSScreen.screens.first(where: { NSMouseInRect(screenPoint, $0.frame, false) }) ?? NSScreen.main ?? NSScreen.screens[0]
+        let vf = screen.visibleFrame
+
+        var x = screenPoint.x - size / 2
+        var y = screenPoint.y - size / 2
+        x = max(vf.minX + 8, min(vf.maxX - size - 8, x))
+        y = max(vf.minY + 8, min(vf.maxY - size - 8, y))
+
+        let p = NSPanel(
+            contentRect: NSRect(x: x, y: y, width: size, height: size),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        p.isOpaque = false
+        p.backgroundColor = .clear
+        p.hasShadow = false
+        p.level = .floating
+        p.hidesOnDeactivate = false
+        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+
+        let view = WheelCanvasView(frame: NSRect(x: 0, y: 0, width: size, height: size))
+        view.petals = BuiltinPacks.petals(for: mediaKind, mode: mode, preferredPackID: settings.activePackID)
+        view.mode = mode
+        view.skin = settings.skin
+        view.palette = settings.palette
+        view.labelLayout = settings.labelLayout
+        view.isDark = isDark
+        view.sourceBytes = max(1, FileTypeDetector.totalBytes(for: urls))
+        view.fileCount = urls.count
+        view.activePetalIndex = 0
+        view.activeSubIndex = -1
+        view.onSelect = { [weak self] petal, sub in
+            self?.hide()
+            onSelect(petal, sub)
+        }
+        view.onCancel = { [weak self] in
+            self?.hide()
+        }
+
+        p.contentView = view
+        p.orderFrontRegardless()
+        panel = p
+        canvas = view
+
+        keyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] ev in
+            if ev.keyCode == 53 { // Échap
+                DispatchQueue.main.async { self?.hide() }
+            }
+        }
+        clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            guard let self, let p = self.panel else { return }
+            if !NSMouseInRect(NSEvent.mouseLocation, p.frame, false) {
+                DispatchQueue.main.async { self.hide() }
+            }
+        }
+    }
+
+    func hide() {
+        if let m = keyMonitor { NSEvent.removeMonitor(m); keyMonitor = nil }
+        if let m = clickMonitor { NSEvent.removeMonitor(m); clickMonitor = nil }
+        panel?.orderOut(nil)
+        panel = nil
+        canvas = nil
+    }
+}
+
+/// Carte flottante compacte en bas de l'écran pour suivre les conversions sans voler le focus.
+@MainActor
+final class ProgressToastController {
+    private var panel: NSPanel?
+    private var dismissWork: DispatchWorkItem?
+
+    func update(progress: ConversionJobProgress, isDark: Bool, cornerRadius: Double) {
+        dismissWork?.cancel()
+        let colors = SocleColors(isDark: isDark)
+
+        let toastView = HStack(spacing: 10) {
+            ZStack {
+                RoundedRectangle(cornerRadius: max(4, cornerRadius * 0.45), style: .continuous)
+                    .fill((progress.isError ? colors.danger : colors.success).opacity(0.18))
+                    .frame(width: 28, height: 28)
+                Image(systemName: progress.isError ? "xmark" : (progress.isDone ? "checkmark" : "arrow.triangle.2.circlepath"))
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(progress.isError ? colors.danger : colors.success)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(progress.title)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundColor(colors.text)
+                    .lineLimit(1)
+                Text(progress.subtitle)
+                    .font(.system(size: 11))
+                    .foregroundColor(colors.textMuted)
+                    .lineLimit(1)
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(colors.control)
+                        Capsule().fill(progress.isError ? colors.danger : colors.accent)
+                            .frame(width: geo.size.width * max(0.05, min(1.0, progress.fraction)))
+                    }
+                }
+                .frame(height: 4)
+            }
+            Text("\(Int((progress.fraction * 100).rounded())) %")
+                .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                .foregroundColor(colors.accentText)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(width: 360)
+        .background(
+            RoundedRectangle(cornerRadius: max(6, cornerRadius * 0.8), style: .continuous)
+                .fill(colors.floating)
+                .overlay(
+                    RoundedRectangle(cornerRadius: max(6, cornerRadius * 0.8), style: .continuous)
+                        .strokeBorder(colors.border, lineWidth: 0.5)
+                )
+        )
+
+        if panel == nil {
+            let mouse = NSEvent.mouseLocation
+            let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main ?? NSScreen.screens[0]
+            let vf = screen.visibleFrame
+            let rect = NSRect(x: vf.midX - 180, y: vf.minY + 24, width: 360, height: 68)
+            let p = NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            p.isOpaque = false
+            p.backgroundColor = .clear
+            p.hasShadow = true
+            p.level = .floating
+            p.hidesOnDeactivate = false
+            p.ignoresMouseEvents = true
+            panel = p
+        }
+
+        panel?.contentView = NSHostingView(rootView: toastView)
+        panel?.orderFrontRegardless()
+
+        if progress.isDone {
+            let work = DispatchWorkItem { [weak self] in
+                self?.panel?.orderOut(nil)
+                self?.panel = nil
+            }
+            dismissWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.6, execute: work)
+        }
+    }
+}
+
+/// Pont SwiftUI pour afficher exactement le même rendu de roue dans la fenêtre de configuration.
+struct WheelPreviewRepresentable: NSViewRepresentable {
+    let petals: [WheelPetal]
+    let mode: WheelMode
+    let skin: WheelSkin
+    let palette: WheelPalette
+    let labelLayout: LabelLayout
+    let isDark: Bool
+    let sourceBytes: Int64
+    @Binding var activePetalIndex: Int
+
+    func makeNSView(context: Context) -> WheelCanvasView {
+        let view = WheelCanvasView()
+        view.onHoverChange = { pIdx, _ in
+            if activePetalIndex != pIdx {
+                activePetalIndex = pIdx
+            }
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: WheelCanvasView, context: Context) {
+        nsView.petals = petals
+        nsView.mode = mode
+        nsView.skin = skin
+        nsView.palette = palette
+        nsView.labelLayout = labelLayout
+        nsView.isDark = isDark
+        nsView.sourceBytes = sourceBytes
+        nsView.activePetalIndex = activePetalIndex
+    }
+}

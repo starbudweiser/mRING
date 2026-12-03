@@ -1,0 +1,164 @@
+import AppKit
+import SwiftUI
+
+extension NSStatusItem {
+    /// Règle Socle « Menu de la barre de menus (plusieurs écrans) » :
+    /// Ne jamais assigner `statusItem.menu` ; calculer la position sur l'écran réel de l'icône ou sous le curseur.
+    func socleShow(_ menu: NSMenu) {
+        let mouse = NSEvent.mouseLocation
+        var anchor = mouse
+        if let btn = button, let win = btn.window {
+            let rect = win.convertToScreen(btn.frame)
+            if hypot(rect.midX - mouse.x, rect.midY - mouse.y) < 1000 {
+                anchor = NSPoint(x: rect.minX, y: rect.minY - 4)
+            }
+        }
+        menu.popUp(positioning: nil, at: anchor, in: nil)
+    }
+}
+
+extension NSWindow {
+    /// Règle Socle « Lancement centré, sans exception » : centre la fenêtre sur l'écran du pointeur.
+    func socleCenter() {
+        let mouse = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main ?? NSScreen.screens[0]
+        let vf = screen.visibleFrame
+        setFrameOrigin(NSPoint(x: vf.midX - frame.width / 2, y: vf.midY - frame.height / 2))
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var statusItem: NSStatusItem?
+    private var mainWindow: NSWindow?
+    private var updateTimer: Timer?
+
+    private var isSilentLaunch: Bool {
+        ProcessInfo.processInfo.arguments.contains("--silent")
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let store = AppStore.shared
+        NSApp.setActivationPolicy(store.settings.showInDock ? .regular : .accessory)
+        NSApp.servicesProvider = self
+
+        setupStatusItem()
+        setupMainWindow()
+
+        if !isSilentLaunch {
+            showMainWindow()
+        }
+
+        // Vérification quotidienne silencieuse des mises à jour
+        updateTimer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { _ in
+            Task { @MainActor in
+                Updater.shared.tick(busy: AppStore.shared.activeConversions > 0)
+            }
+        }
+        Updater.shared.tick(busy: false)
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showMainWindow()
+        return true
+    }
+
+    // MARK: - Service macOS (Clic droit Finder → Services → Ouvrir dans mRING)
+
+    @objc func openInMRing(_ pboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString>) {
+        guard let urls = pboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
+              !urls.isEmpty else {
+            return
+        }
+        let kind = FileTypeDetector.convertibleKind(for: urls) ?? .mixed
+        let mode: WheelMode = (kind == .mixed) ? .actions : .convert
+        AppStore.shared.presentWheel(for: urls, mediaKind: kind, mode: mode, at: NSEvent.mouseLocation)
+    }
+
+    // MARK: - Barre de menus
+
+    private func setupStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if let btn = item.button {
+            btn.image = makeStatusIcon()
+            btn.target = self
+            btn.action = #selector(statusItemClicked(_:))
+            btn.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        }
+        statusItem = item
+    }
+
+    private func makeStatusIcon() -> NSImage {
+        let size = NSSize(width: 18, height: 18)
+        let img = NSImage(size: size, flipped: false) { rect in
+            let center = NSPoint(x: rect.midX, y: rect.midY)
+            // Silhouette radiale à 6 segments (sans carré de fond)
+            NSColor.labelColor.setStroke()
+            let outer = NSBezierPath(ovalIn: NSRect(x: center.x - 7, y: center.y - 7, width: 14, height: 14))
+            outer.lineWidth = 2.0
+            outer.stroke()
+            let inner = NSBezierPath(ovalIn: NSRect(x: center.x - 2.6, y: center.y - 2.6, width: 5.2, height: 5.2))
+            inner.lineWidth = 1.5
+            inner.stroke()
+            return true
+        }
+        img.isTemplate = true
+        return img
+    }
+
+    @objc private func statusItemClicked(_ sender: NSStatusBarButton) {
+        let menu = NSMenu()
+        menu.addItem(withTitle: L.t("menu.open"), action: #selector(openFromMenu), keyEquivalent: "")
+        menu.addItem(withTitle: L.t("menu.testWheel"), action: #selector(testWheelFromMenu), keyEquivalent: "")
+        menu.addItem(.separator())
+        let paused = AppStore.shared.settings.isPaused
+        menu.addItem(withTitle: paused ? L.t("menu.resume") : L.t("menu.pause"), action: #selector(togglePause), keyEquivalent: "")
+        menu.addItem(.separator())
+        menu.addItem(withTitle: L.t("menu.about"), action: #selector(openAbout), keyEquivalent: "")
+        menu.addItem(withTitle: L.t("menu.quit"), action: #selector(quitApp), keyEquivalent: "q")
+        for item in menu.items {
+            item.target = self
+        }
+        statusItem?.socleShow(menu)
+    }
+
+    @objc private func openFromMenu() { showMainWindow() }
+    @objc private func testWheelFromMenu() { AppStore.shared.presentTestWheel() }
+    @objc private func togglePause() { AppStore.shared.settings.isPaused.toggle() }
+    @objc private func openAbout() { AboutWindow.show(isDark: AppStore.shared.isDarkResolved) }
+    @objc private func quitApp() { NSApp.terminate(nil) }
+
+    // MARK: - Fenêtre principale
+
+    private func setupMainWindow() {
+        let w = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1120, height: 700),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        w.minSize = NSSize(width: 960, height: 620)
+        w.title = AppPaths.isDev ? "mRING (dev)" : "mRING"
+        w.titleVisibility = .hidden
+        w.titlebarAppearsTransparent = true
+        w.isReleasedWhenClosed = false
+        w.backgroundColor = SocleColors(isDark: AppStore.shared.isDarkResolved).bgNS
+
+        // NSToolbar vide pour abaisser l'axe des boutons de fenêtre (règle Socle 52 px)
+        let tb = NSToolbar(identifier: "mRINGToolbar")
+        tb.showsBaselineSeparator = false
+        w.toolbar = tb
+        w.toolbarStyle = .unified
+
+        w.contentView = NSHostingView(rootView: MainWindowView(store: AppStore.shared))
+        w.socleCenter()
+        mainWindow = w
+    }
+
+    private func showMainWindow() {
+        guard let w = mainWindow else { return }
+        w.socleCenter()
+        w.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+}
