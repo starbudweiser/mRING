@@ -53,6 +53,8 @@ final class WheelCanvasView: NSView {
     private var subStartTime: CFTimeInterval = 0
     private var subActive: Bool = false
     private var subTimer: Timer?
+    private var pendingPetalSwitch: DispatchWorkItem?
+    private var lastHoverDist: CGFloat = 0
 
     override var isFlipped: Bool { false }
 
@@ -69,6 +71,7 @@ final class WheelCanvasView: NSView {
     deinit {
         appearTimer?.invalidate()
         subTimer?.invalidate()
+        pendingPetalSwitch?.cancel()
     }
 
     /// Lance l'animation d'apparition chorégraphiée pétale par pétale (respecte « Réduire les animations »).
@@ -300,6 +303,8 @@ final class WheelCanvasView: NSView {
     }
 
     override func mouseExited(with event: NSEvent) {
+        pendingPetalSwitch?.cancel()
+        pendingPetalSwitch = nil
         if activePetalIndex != -1 || activeSubIndex != -1 {
             activePetalIndex = -1
             activeSubIndex = -1
@@ -323,22 +328,103 @@ final class WheelCanvasView: NSView {
         triggerSelection(at: convert(event.locationInWindow, from: nil))
     }
 
+    /// Distance angulaire signée la plus courte entre deux angles (en degrés, résultat dans [-180, 180]).
+    private func shortestAngleDelta(_ a: CGFloat, _ b: CGFloat) -> CGFloat {
+        var d = (a - b).truncatingRemainder(dividingBy: 360.0)
+        if d > 180 { d -= 360 }
+        if d < -180 { d += 360 }
+        return d
+    }
+
+    /// Indique si `clockDeg` se trouve dans l'éventail angulaire du 2e anneau du pétale `petalIdx`.
+    private func isAngleInSubSpan(_ clockDeg: CGFloat, petalIdx: Int) -> Bool {
+        guard petalIdx >= 0 && petalIdx < petals.count else { return false }
+        let subs = petals[petalIdx].subPresets
+        guard !subs.isEmpty else { return false }
+        let n = petals.count
+        let step = 360.0 / CGFloat(n)
+        let centerDeg = WheelGeometry.normalizedDeg(CGFloat(petalIdx) * step)
+        let halfSpan: CGFloat
+        if skin == .orbital {
+            halfSpan = CGFloat(subs.count) * 11.5 + 10.0
+        } else {
+            let sectors = WheelGeometry.subSectorAngles(petalIndex: petalIdx, petalCount: n, subCount: subs.count)
+            if let first = sectors.first, let last = sectors.last {
+                halfSpan = abs(last.a2 - first.a1) / 2.0 + 4.0
+            } else {
+                halfSpan = step * 0.75
+            }
+        }
+        return abs(shortestAngleDelta(clockDeg, centerDeg)) <= halfSpan
+    }
+
     private func updateHover(at point: CGPoint) {
+        let center = CGPoint(x: bounds.midX, y: bounds.midY)
+        let scale = min(bounds.width, bounds.height) / 428.0
+        let dx = (point.x - center.x) / max(0.01, scale)
+        let dy = (point.y - center.y) / max(0.01, scale)
+        let dist = hypot(dx, dy)
+        let movingOutward = dist >= lastHoverDist - 0.5
+        lastHoverDist = dist
+        let rawClock = WheelGeometry.normalizedDeg(90.0 - atan2(dy, dx) * 180.0 / .pi)
+
         let hit = hitTestWheel(at: point)
         switch hit {
         case .petal(let idx):
+            if activePetalIndex >= 0 && idx != activePetalIndex {
+                // Couloir de visée vers le 2e anneau : si le pointeur glisse en diagonale vers
+                // un sous-pétale gauche/droite en effleurant un pétale voisin, on garde le 2e anneau
+                // ouvert pendant 160 ms au lieu de le faire disparaître brutalement.
+                let outerRim = (skin == .orbital) ? (WheelGeometry.orbitalRingRadius - 12) : (WheelGeometry.ring1Outer - 32)
+                if (movingOutward || dist > outerRim) && isAngleInSubSpan(rawClock, petalIdx: activePetalIndex) {
+                    pendingPetalSwitch?.cancel()
+                    let work = DispatchWorkItem { [weak self] in
+                        guard let self else { return }
+                        self.activePetalIndex = idx
+                        self.activeSubIndex = -1
+                        self.onHoverChange?(idx, -1)
+                    }
+                    pendingPetalSwitch = work
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.16, execute: work)
+                    return
+                }
+            }
+            pendingPetalSwitch?.cancel()
+            pendingPetalSwitch = nil
             if activePetalIndex != idx || activeSubIndex != -1 {
                 activePetalIndex = idx
                 activeSubIndex = -1
                 onHoverChange?(idx, -1)
             }
+
         case .subPetal(let pIdx, let sIdx):
+            pendingPetalSwitch?.cancel()
+            pendingPetalSwitch = nil
             if activePetalIndex != pIdx || activeSubIndex != sIdx {
                 activePetalIndex = pIdx
                 activeSubIndex = sIdx
                 onHoverChange?(pIdx, sIdx)
             }
-        case .hub, .outside:
+
+        case .hub:
+            pendingPetalSwitch?.cancel()
+            pendingPetalSwitch = nil
+            if activePetalIndex != -1 || activeSubIndex != -1 {
+                activePetalIndex = -1
+                activeSubIndex = -1
+                onHoverChange?(-1, -1)
+            }
+
+        case .outside:
+            // Ne jamais refermer le 2e anneau lors de la traversée d'un interstice vers une sous-option
+            let sOut = (skin == .orbital)
+                ? (WheelGeometry.orbitalSubRingRadius + WheelGeometry.orbitalSubNodeRadius)
+                : (labelLayout == .curved ? WheelGeometry.ring2OuterCurved : WheelGeometry.ring2OuterHorizontal)
+            if activePetalIndex >= 0 && dist <= sOut + 14 && isAngleInSubSpan(rawClock, petalIdx: activePetalIndex) {
+                return
+            }
+            pendingPetalSwitch?.cancel()
+            pendingPetalSwitch = nil
             if activePetalIndex != -1 || activeSubIndex != -1 {
                 activePetalIndex = -1
                 activeSubIndex = -1
@@ -383,7 +469,7 @@ final class WheelCanvasView: NSView {
                 for j in 0..<subs.count {
                     let deg = startDeg + CGFloat(j) * subStep
                     let sp = WheelGeometry.point(center: .zero, radius: WheelGeometry.orbitalSubRingRadius, clockDeg: deg)
-                    if hypot(dx - sp.x, dy - sp.y) <= WheelGeometry.orbitalSubNodeRadius + 3 {
+                    if hypot(dx - sp.x, dy - sp.y) <= WheelGeometry.orbitalSubNodeRadius + 6 {
                         return .subPetal(activePetalIndex, j)
                     }
                 }
@@ -392,7 +478,7 @@ final class WheelCanvasView: NSView {
             for i in 0..<n {
                 let deg = startOffset + (CGFloat(i) + 0.5) * step
                 let np = WheelGeometry.point(center: .zero, radius: WheelGeometry.orbitalRingRadius, clockDeg: deg)
-                if hypot(dx - np.x, dy - np.y) <= WheelGeometry.orbitalNodeRadius + 4 {
+                if hypot(dx - np.x, dy - np.y) <= WheelGeometry.orbitalNodeRadius + 5 {
                     return .petal(i)
                 }
             }
@@ -402,25 +488,22 @@ final class WheelCanvasView: NSView {
         let hubR = WheelGeometry.hubRadius
         if dist <= hubR { return .hub }
 
-        let isCont = skin == .anneau
-        let isInst = skin == .instrument
-        let gapRing: CGFloat = isCont ? 0 : (isInst ? 3 : 5)
-        let rIn = hubR + (isCont ? 0 : gapRing)
         let rOut = WheelGeometry.ring1Outer
-        let sIn = rOut + (isCont ? 1 : gapRing)
         let sOut = labelLayout == .curved ? WheelGeometry.ring2OuterCurved : WheelGeometry.ring2OuterHorizontal
 
         let rawClock = WheelGeometry.normalizedDeg(90.0 - atan2(dy, dx) * 180.0 / .pi)
         let n = petals.count
         let step = 360.0 / CGFloat(n)
 
-        if dist >= rIn && dist <= rOut {
+        // Aucun trou mort entre hubR et rOut
+        if dist > hubR && dist <= rOut {
             let shifted = WheelGeometry.normalizedDeg(rawClock + step / 2.0)
             let idx = Int(shifted / step) % n
             return .petal(idx)
         }
 
-        if dist >= sIn && dist <= sOut, activePetalIndex >= 0 && activePetalIndex < n {
+        // Pont continu entre rOut et sOut + 8 px : la traversée de l'interstice vers le 2e anneau ne perd jamais le survol
+        if dist > rOut && dist <= sOut + 8, activePetalIndex >= 0 && activePetalIndex < n {
             let subs = petals[activePetalIndex].subPresets
             let sectors = WheelGeometry.subSectorAngles(petalIndex: activePetalIndex, petalCount: n, subCount: subs.count)
             for (j, sec) in sectors.enumerated() {
