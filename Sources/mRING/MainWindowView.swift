@@ -74,7 +74,6 @@ struct MainWindowView: View {
 
     private var topBar: some View {
         HStack(spacing: 12) {
-            Spacer().frame(width: 92) // dégage les 3 boutons de fenêtre (total ~104 px avec padding)
             BrandTitle(colors: colors, size: 15)
             Rectangle()
                 .fill(colors.border)
@@ -107,7 +106,8 @@ struct MainWindowView: View {
             }
             .buttonStyle(FlatPillButtonStyle(colors: colors, primary: true, radius: max(4, r * 0.55)))
         }
-        .padding(.horizontal, 18)
+        .padding(.leading, 96)
+        .padding(.trailing, 18)
         .frame(height: 52)
         .background(colors.bg)
     }
