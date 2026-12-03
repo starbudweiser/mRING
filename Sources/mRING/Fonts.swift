@@ -33,14 +33,29 @@ enum Fonts {
     }
 }
 
-/// Compatibilité minimale avec `InterfaceZoom.swift` de Socle (sans NSToolbar recouvert).
+/// Compatibilité complète avec `InterfaceZoom.swift` de Socle (règle macOS 27 : pas de NSToolbar vide).
 @MainActor
 enum WindowChrome {
     static let barHeight: CGFloat = 52
     static var scale: CGFloat = 1
+    private static var shownHeight: CGFloat { barHeight * scale }
+
+    static func apply(_ window: NSWindow) {
+        window.styleMask.insert(.fullSizeContentView)
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.titlebarSeparatorStyle = .none
+    }
 
     static func placeButtons(_ window: NSWindow) {
-        // Les boutons de fenêtre natifs macOS restent alignés dans la barre unifiée.
-        _ = window
+        guard !window.styleMask.contains(.fullScreen),
+              let close = window.standardWindowButton(.closeButton),
+              let container = close.superview?.superview else { return }
+        container.frame = NSRect(x: 0, y: window.frame.height - shownHeight, width: window.frame.width, height: shownHeight)
+        close.superview?.frame = container.bounds
+        for (i, kind) in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].enumerated() {
+            guard let button = window.standardWindowButton(kind) else { continue }
+            button.setFrameOrigin(NSPoint(x: 20 + CGFloat(i) * 23, y: (shownHeight - button.frame.height) / 2))
+        }
     }
 }

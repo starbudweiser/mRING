@@ -62,9 +62,11 @@ struct MainWindowView: View {
                 contentCard
             }
             .padding(8)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(colors.bg)
-        .ignoresSafeArea(.container, edges: .top)
+        .clipped()
         .preferredColorScheme(store.isDarkResolved ? .dark : .light)
         .onAppear {
             previewMode = activePack.mode
@@ -379,7 +381,8 @@ struct MainWindowView: View {
                         )
                 )
 
-                // Panneau droit : Packs + Pétales actifs + Historique récent
+                // Panneau droit : Packs + Pétales actifs + Historique récent (défilement vertical si nécessaire)
+                ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 10) {
                     // Packs
                     VStack(alignment: .leading, spacing: 8) {
@@ -501,10 +504,11 @@ struct MainWindowView: View {
                         Spacer(minLength: 0)
                     }
                     .padding(11)
-                    .frame(maxHeight: .infinity)
                     .background(cardBackground)
                 }
-                .frame(width: 326)
+                }
+                .frame(width: 344)
+                .frame(maxHeight: .infinity)
             }
         }
     }
@@ -1190,9 +1194,11 @@ struct MainWindowView: View {
                     onPick(item)
                 } label: {
                     Text(title(item))
-                        .font(.system(size: 12, weight: isOn ? .semibold : .medium))
+                        .font(Fonts.ui(12, weight: isOn ? .semibold : .medium))
                         .foregroundColor(isOn ? (accentActive ? colors.onAccent : colors.text) : colors.textMuted)
-                        .padding(.horizontal, 11)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.horizontal, 10)
                         .padding(.vertical, 5)
                         .background(
                             Capsule().fill(isOn ? (accentActive ? colors.accent : colors.controlHover) : .clear)
@@ -1222,26 +1228,29 @@ struct MainWindowView: View {
                 .font(Fonts.ui(10, weight: .semibold))
                 .foregroundColor(colors.textMuted)
                 .frame(width: 44, alignment: .leading)
-            HStack(spacing: 4) {
-                ForEach(items, id: \.self) { item in
-                    let isOn = item == selected
-                    Button {
-                        onPick(item)
-                    } label: {
-                        Text(title(item))
-                            .font(.system(size: 11, weight: isOn ? .semibold : .medium))
-                            .foregroundColor(isOn ? colors.onAccent : colors.textMuted)
-                            .lineLimit(1)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(
-                                Capsule()
-                                    .fill(isOn ? colors.accent : colors.surfaceRaised)
-                                    .overlay(Capsule().strokeBorder(isOn ? .clear : colors.border, lineWidth: 0.5))
-                            )
-                            .contentShape(Rectangle())
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                    ForEach(items, id: \.self) { item in
+                        let isOn = item == selected
+                        Button {
+                            onPick(item)
+                        } label: {
+                            Text(title(item))
+                                .font(Fonts.ui(11, weight: isOn ? .semibold : .medium))
+                                .foregroundColor(isOn ? colors.onAccent : colors.textMuted)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(
+                                    Capsule()
+                                        .fill(isOn ? colors.accent : colors.surfaceRaised)
+                                        .overlay(Capsule().strokeBorder(isOn ? .clear : colors.border, lineWidth: 0.5))
+                                )
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
             }
         }

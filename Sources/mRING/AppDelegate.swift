@@ -40,7 +40,7 @@ private struct ZoomedRootView: View {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var statusItem: NSStatusItem?
     private var mainWindow: ZoomableWindow?
     private var updateTimer: Timer?
@@ -276,26 +276,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             height: (AppStore.minWindowSize.height * zoom).rounded()
         )
         w.title = AppPaths.isDev ? "mRING (dev)" : "mRING"
-        w.titleVisibility = .hidden
-        w.titlebarAppearsTransparent = true
         w.isReleasedWhenClosed = false
         w.backgroundColor = SocleColors(isDark: store.isDarkResolved).bgNS
-
-        // NSToolbar vide pour abaisser l'axe des boutons de fenêtre (règle Socle 52 px)
-        let tb = NSToolbar(identifier: "mRINGToolbar")
-        tb.showsBaselineSeparator = false
-        w.toolbar = tb
-        w.toolbarStyle = .unified
+        w.delegate = self
+        WindowChrome.apply(w)
 
         w.contentViewController = NSHostingController(rootView: ZoomedRootView(store: store))
         w.socleCenter()
+        DispatchQueue.main.async { WindowChrome.placeButtons(w) }
         mainWindow = w
+    }
+
+    func windowDidResize(_ notification: Notification) {
+        if let w = mainWindow { WindowChrome.placeButtons(w) }
+    }
+    func windowDidBecomeKey(_ notification: Notification) {
+        if let w = mainWindow { WindowChrome.placeButtons(w) }
+    }
+    func windowDidResignKey(_ notification: Notification) {
+        if let w = mainWindow { WindowChrome.placeButtons(w) }
+    }
+    func windowDidExitFullScreen(_ notification: Notification) {
+        if let w = mainWindow { WindowChrome.placeButtons(w) }
     }
 
     private func showMainWindow() {
         guard let w = mainWindow else { return }
         w.socleCenter()
         w.makeKeyAndOrderFront(nil)
+        WindowChrome.placeButtons(w)
         NSApp.activate(ignoringOtherApps: true)
     }
 
