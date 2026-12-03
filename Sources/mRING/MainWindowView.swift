@@ -37,6 +37,13 @@ struct MainWindowView: View {
     @State private var previewMode: WheelMode = .convert
     @State private var previewType: MediaKind = .raw
     @State private var activePetalIndex: Int = 0
+    @State private var runningApps: [RunningAppInfo] = []
+
+    struct RunningAppInfo: Identifiable, Hashable {
+        let id: String // bundleIdentifier
+        let name: String
+        let icon: NSImage?
+    }
 
     private var colors: SocleColors { SocleColors(isDark: store.isDarkResolved) }
     private var r: CGFloat { CGFloat(store.settings.cornerRadius) }
@@ -638,30 +645,37 @@ struct MainWindowView: View {
     // MARK: - Vue 5 : Applications exclues
 
     private var exclusionsView: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(L.t("exclusions.title"))
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundColor(colors.text)
-                    Text(L.t("exclusions.desc"))
-                        .font(.system(size: 12))
-                        .foregroundColor(colors.textMuted)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(L.t("exclusions.title"))
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundColor(colors.text)
+                        Text(L.t("exclusions.desc"))
+                            .font(.system(size: 12))
+                            .foregroundColor(colors.textMuted)
+                    }
+                    Spacer()
+                    Button(L.t("btn.addExclusion")) {
+                        pickExcludedApp()
+                    }
+                    .buttonStyle(FlatPillButtonStyle(colors: colors, primary: true, radius: max(4, r * 0.55)))
                 }
-                Spacer()
-                Button(L.t("btn.addExclusion")) {
-                    pickExcludedApp()
-                }
-                .buttonStyle(FlatPillButtonStyle(colors: colors, primary: true, radius: max(4, r * 0.55)))
-            }
 
-            ScrollView {
+                // Liste des applis exclues
                 VStack(spacing: 6) {
                     ForEach(store.settings.excludedBundleIDs, id: \.self) { bid in
-                        HStack {
+                        HStack(spacing: 10) {
+                            if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bid) {
+                                Image(nsImage: NSWorkspace.shared.icon(forFile: appURL.path))
+                                    .resizable()
+                                    .frame(width: 22, height: 22)
+                            }
                             Text(bid)
                                 .font(.system(size: 12.5, design: .monospaced))
                                 .foregroundColor(colors.text)
+                                .lineLimit(1)
                             Spacer()
                             Button {
                                 store.settings.excludedBundleIDs.removeAll { $0 == bid }
@@ -678,9 +692,77 @@ struct MainWindowView: View {
                         .background(cardBackground)
                     }
                 }
+
+                // Applications actuellement ouvertes en mémoire
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text(L.t("exclusions.running"))
+                            .font(.system(size: 13.5, weight: .bold))
+                            .foregroundColor(colors.text)
+                        Spacer()
+                        Button(L.t("exclusions.refresh")) {
+                            refreshRunningApps()
+                        }
+                        .buttonStyle(FlatPillButtonStyle(colors: colors, primary: false, radius: max(4, r * 0.55)))
+                    }
+
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                        ForEach(runningApps) { app in
+                            let alreadyExcluded = store.settings.excludedBundleIDs.contains(app.id)
+                            HStack(spacing: 10) {
+                                if let icon = app.icon {
+                                    Image(nsImage: icon)
+                                        .resizable()
+                                        .frame(width: 26, height: 26)
+                                }
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(app.name)
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                        .foregroundColor(colors.text)
+                                        .lineLimit(1)
+                                    Text(app.id)
+                                        .font(.system(size: 10.5, design: .monospaced))
+                                        .foregroundColor(colors.textMuted)
+                                        .lineLimit(1)
+                                }
+                                .layoutPriority(1)
+                                Spacer(minLength: 4)
+                                Button(alreadyExcluded ? L.t("exclusions.excluded") : L.t("exclusions.exclude")) {
+                                    if alreadyExcluded {
+                                        store.settings.excludedBundleIDs.removeAll { $0 == app.id }
+                                    } else {
+                                        store.settings.excludedBundleIDs.append(app.id)
+                                    }
+                                }
+                                .buttonStyle(FlatPillButtonStyle(colors: colors, primary: !alreadyExcluded, radius: max(4, r * 0.55)))
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                            .background(cardBackground)
+                        }
+                    }
+                }
+                .padding(.top, 6)
             }
-            Spacer()
         }
+        .onAppear {
+            refreshRunningApps()
+        }
+    }
+
+    private func refreshRunningApps() {
+        let myBundleID = Bundle.main.bundleIdentifier ?? "fr.stephan.mring"
+        var seen = Set<String>()
+        runningApps = NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular }
+            .compactMap { app -> RunningAppInfo? in
+                guard let bid = app.bundleIdentifier,
+                      bid != myBundleID,
+                      bid != "com.apple.finder",
+                      seen.insert(bid).inserted else { return nil }
+                return RunningAppInfo(id: bid, name: app.localizedName ?? bid, icon: app.icon)
+            }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
     // MARK: - Vue 6 : Réglages + Mise à jour
