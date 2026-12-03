@@ -1,11 +1,40 @@
 import Foundation
 import UniformTypeIdentifiers
 
+struct ImageSequenceInfo: Equatable {
+    let directory: URL
+    let prefix: String
+    let suffix: String
+    let ext: String
+    let padDigits: Int
+    let startFrame: Int
+    let endFrame: Int
+    let presentFrames: [Int]
+    let missingFrames: [Int]
+
+    var frameCount: Int { presentFrames.count }
+    var expectedCount: Int { max(0, endFrame - startFrame + 1) }
+
+    var ffmpegPatternPath: String {
+        let fmt = padDigits > 0 ? "%0\(padDigits)d" : "%d"
+        return directory.appendingPathComponent("\(prefix)\(fmt)\(suffix).\(ext)").path
+    }
+
+    var displayName: String {
+        let range = "[\(startFrame)-\(endFrame)]"
+        return "\(prefix)\(range)\(suffix).\(ext)"
+    }
+}
+
 enum FileTypeDetector {
     static let rawExtensions: Set<String> = [
         "cr2", "cr3", "crw", "nef", "nrw", "arw", "srf", "sr2",
         "raf", "orf", "rw2", "rwl", "pef", "dng", "srw", "3fr",
         "iiq", "erf", "mrw", "kdc", "dcr", "mos", "x3f"
+    ]
+
+    static let sequenceExtensions: Set<String> = [
+        "exr", "dpx"
     ]
 
     static let imageExtensions: Set<String> = [
@@ -31,6 +60,7 @@ enum FileTypeDetector {
             return nil
         }
         let ext = url.pathExtension.lowercased()
+        if sequenceExtensions.contains(ext) { return .sequence }
         if rawExtensions.contains(ext) { return .raw }
         if imageExtensions.contains(ext) { return .image }
         if videoExtensions.contains(ext) { return .video }
@@ -60,6 +90,68 @@ enum FileTypeDetector {
             }
         }
         return detected
+    }
+
+    /// Détecte une séquence d'images numérotées (ex. `shot_0001.exr`…`shot_0120.exr`) dans le dossier parent.
+    static func detectImageSequence(for url: URL) -> ImageSequenceInfo? {
+        let ext = url.pathExtension
+        let extLower = ext.lowercased()
+        guard sequenceExtensions.contains(extLower) else { return nil }
+
+        let stem = url.deletingPathExtension().lastPathComponent
+        guard let regex = try? NSRegularExpression(pattern: "^(.*?)(\\d+)([^\\d]*)$"),
+              let match = regex.firstMatch(in: stem, range: NSRange(stem.startIndex..., in: stem)),
+              let rPre = Range(match.range(at: 1), in: stem),
+              let rNum = Range(match.range(at: 2), in: stem),
+              let rSuf = Range(match.range(at: 3), in: stem) else {
+            return nil
+        }
+
+        let prefix = String(stem[rPre])
+        let numStr = String(stem[rNum])
+        let suffix = String(stem[rSuf])
+        let padDigits = numStr.hasPrefix("0") ? numStr.count : 0
+        let dir = url.deletingLastPathComponent()
+
+        guard let entries = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else {
+            return nil
+        }
+
+        var frames: [Int] = []
+        for entry in entries {
+            guard entry.pathExtension.lowercased() == extLower else { continue }
+            let s = entry.deletingPathExtension().lastPathComponent
+            guard s.hasPrefix(prefix), s.hasSuffix(suffix) else { continue }
+            let midStart = s.index(s.startIndex, offsetBy: prefix.count)
+            let midEnd = s.index(s.endIndex, offsetBy: -suffix.count)
+            guard midStart < midEnd else { continue }
+            let mid = String(s[midStart..<midEnd])
+            if let num = Int(mid), mid.allSatisfy(\.isNumber) {
+                frames.append(num)
+            }
+        }
+        frames.sort()
+        guard let first = frames.first, let last = frames.last else { return nil }
+
+        let presentSet = Set(frames)
+        var missing: [Int] = []
+        if last - first <= 50_000 {
+            for f in first...last where !presentSet.contains(f) {
+                missing.append(f)
+            }
+        }
+
+        return ImageSequenceInfo(
+            directory: dir,
+            prefix: prefix,
+            suffix: suffix,
+            ext: ext,
+            padDigits: padDigits,
+            startFrame: first,
+            endFrame: last,
+            presentFrames: frames,
+            missingFrames: missing
+        )
     }
 
     static func totalBytes(for urls: [URL]) -> Int64 {

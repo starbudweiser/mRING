@@ -56,8 +56,13 @@ final class ConversionEngine {
     }
 
     /// Génère un chemin de sortie unique sans jamais écraser le fichier d'origine ni un fichier existant.
+    /// Si le dossier d'origine est protégé en écriture, enregistre dans ~/Downloads.
     static func uniqueOutputURL(near source: URL, suffix: String = "", ext: String) -> URL {
-        let dir = source.deletingLastPathComponent()
+        var dir = source.deletingLastPathComponent()
+        if !FileManager.default.isWritableFile(atPath: dir.path),
+           let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first {
+            dir = downloads
+        }
         let stem = source.deletingPathExtension().lastPathComponent
         let cleanExt = ext.trimmingCharacters(in: CharacterSet(charactersIn: "."))
         let baseName = suffix.isEmpty ? stem : "\(stem)\(suffix)"
@@ -71,6 +76,43 @@ final class ConversionEngine {
             index += 1
         }
         return candidate
+    }
+
+    /// Enregistre une CGImage à côté du fichier source (sans jamais écraser) et retourne le ConversionRecord.
+    func saveCGImage(
+        _ cgImage: CGImage,
+        near source: URL,
+        suffix: String,
+        ext: String,
+        utType: UTType,
+        quality: Double = 0.92,
+        formatLabel: String
+    ) throws -> ConversionRecord {
+        let start = Date()
+        let inBytes = FileTypeDetector.totalBytes(for: [source])
+        let outURL = Self.uniqueOutputURL(near: source, suffix: suffix, ext: ext)
+        guard let dest = CGImageDestinationCreateWithURL(outURL as CFURL, utType.identifier as CFString, 1, nil) else {
+            throw ConversionError.encodingFailed("Destination image invalide.")
+        }
+        var opts: [CFString: Any] = [:]
+        if utType == .jpeg || utType == .heic {
+            opts[kCGImageDestinationLossyCompressionQuality] = quality
+        }
+        CGImageDestinationAddImage(dest, cgImage, opts as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else {
+            throw ConversionError.encodingFailed("Écriture image échouée.")
+        }
+        let outBytes = FileTypeDetector.totalBytes(for: [outURL])
+        return ConversionRecord(
+            id: UUID(),
+            date: Date(),
+            sourceName: source.lastPathComponent,
+            targetFormat: formatLabel,
+            inputBytes: inBytes,
+            outputBytes: outBytes,
+            outputPath: outURL.path,
+            durationSec: Date().timeIntervalSince(start)
+        )
     }
 
     /// Exécute une opération sur 1 ou N fichiers avec parallélisme borné (économie RAM/CPU).
@@ -90,6 +132,111 @@ final class ConversionEngine {
 
         // Actions globales sur tout le lot
         switch op {
+        case .copyFile:
+            await MainActor.run {
+                NSPasteboard.general.clearContents()
+                if extraTag == "path" {
+                    NSPasteboard.general.setString(urls.map { $0.path }.joined(separator: "\n"), forType: .string)
+                } else {
+                    NSPasteboard.general.writeObjects(urls as [NSURL])
+                }
+            }
+            onProgress(ConversionJobProgress(
+                title: extraTag == "path" ? L.t("wheel.copiedPath") : L.t("wheel.copiedFile"),
+                subtitle: urls.count == 1 ? urls[0].lastPathComponent : L.t("wheel.filesCount", urls.count),
+                fraction: 1.0, isDone: true, isError: false
+            ))
+            return []
+
+        case .moveToFolder:
+            let destFolder: URL? = await MainActor.run {
+                let panel = NSOpenPanel()
+                panel.canChooseFiles = false
+                panel.canChooseDirectories = true
+                panel.allowsMultipleSelection = false
+                panel.canCreateDirectories = true
+                panel.prompt = L.t("p.moveFolder")
+                return panel.runModal() == .OK ? panel.url : nil
+            }
+            guard let folder = destFolder else { return [] }
+            var moved = 0
+            for u in urls {
+                let target = folder.appendingPathComponent(u.lastPathComponent)
+                if !FileManager.default.fileExists(atPath: target.path) {
+                    try? FileManager.default.moveItem(at: u, to: target)
+                    moved += 1
+                }
+            }
+            onProgress(ConversionJobProgress(title: L.t("p.moveFolder"), subtitle: "\(moved) → \(folder.lastPathComponent)", fraction: 1.0, isDone: true, isError: false))
+            return []
+
+        case .shareLink:
+            let allowed: Bool = await MainActor.run {
+                if AppStore.shared.settings.hasConfirmedGofileWarning { return true }
+                let alert = NSAlert()
+                alert.messageText = L.t("gofile.warnTitle")
+                alert.informativeText = L.t("gofile.warnBody")
+                alert.alertStyle = .informational
+                alert.addButton(withTitle: L.t("gofile.send"))
+                alert.addButton(withTitle: L.t("common.cancel"))
+                let ok = alert.runModal() == .alertFirstButtonReturn
+                if ok {
+                    AppStore.shared.settings.hasConfirmedGofileWarning = true
+                    AppStore.shared.save()
+                }
+                return ok
+            }
+            guard allowed else { return [] }
+            do {
+                onProgress(ConversionJobProgress(title: "Gofile", subtitle: L.t("gofile.uploading"), fraction: 0.35, isDone: false, isError: false))
+                let fileToUpload: URL
+                var tempZip: URL? = nil
+                if urls.count == 1 {
+                    fileToUpload = urls[0]
+                } else {
+                    let z = try await makeCleanZip(urls: urls)
+                    fileToUpload = z
+                    tempZip = z
+                }
+                let link = try await uploadToGofile(fileURL: fileToUpload)
+                if let tempZip { try? FileManager.default.removeItem(at: tempZip) }
+                await MainActor.run {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(link, forType: .string)
+                }
+                onProgress(ConversionJobProgress(title: L.t("gofile.copied"), subtitle: link, fraction: 1.0, isDone: true, isError: false))
+            } catch {
+                onProgress(ConversionJobProgress(title: L.t("wheel.error"), subtitle: error.localizedDescription, fraction: 1.0, isDone: true, isError: true))
+            }
+            return []
+
+        case .seqCheckMissing:
+            if let first = urls.first, let seq = FileTypeDetector.detectImageSequence(for: first) {
+                let msg = seq.missingFrames.isEmpty
+                    ? L.t("seq.noMissing", seq.frameCount)
+                    : L.t("seq.missingFound", seq.missingFrames.count, seq.missingFrames.prefix(8).map(String.init).joined(separator: ", "))
+                onProgress(ConversionJobProgress(title: seq.displayName, subtitle: msg, fraction: 1.0, isDone: true, isError: !seq.missingFrames.isEmpty))
+            } else {
+                onProgress(ConversionJobProgress(title: L.t("wheel.error"), subtitle: L.t("seq.notFound"), fraction: 1.0, isDone: true, isError: true))
+            }
+            return []
+
+        case .seqMP4Rec709, .seqProRes4444, .seqPNG16, .seqContactSheet:
+            do {
+                guard let first = urls.first else { return [] }
+                let start = Date()
+                onProgress(ConversionJobProgress(title: petal.title, subtitle: L.t("wheel.converting"), fraction: 0.3, isDone: false, isError: false))
+                let out = try await convertSequence(firstURL: first, operation: op, extraTag: extraTag)
+                let inBytes = FileTypeDetector.totalBytes(for: urls)
+                let outBytes = FileTypeDetector.totalBytes(for: [out])
+                let rec = ConversionRecord(id: UUID(), date: Date(), sourceName: first.lastPathComponent, targetFormat: petal.title, inputBytes: inBytes, outputBytes: outBytes, outputPath: out.path, durationSec: Date().timeIntervalSince(start))
+                onProgress(ConversionJobProgress(title: out.lastPathComponent, subtitle: FileTypeDetector.formatBytes(outBytes), fraction: 1.0, isDone: true, isError: false))
+                return [rec]
+            } catch {
+                onProgress(ConversionJobProgress(title: L.t("wheel.error"), subtitle: error.localizedDescription, fraction: 1.0, isDone: true, isError: true))
+                return []
+            }
+
         case .copyPath:
             await MainActor.run {
                 let text: String
@@ -261,8 +408,25 @@ final class ConversionEngine {
 
         switch operation {
         case .imageJPG:
-            outURL = try convertImageNative(url: url, utType: .jpeg, ext: "jpg", quality: quality, maxWidth: maxWidth, stripMeta: false, stripGPSOnly: false, bitDepth16: false, colorSpace: nil)
-            formatLabel = "JPG"
+            if extraTag == "sdr" {
+                outURL = try convertImageHDRtoSDR(url: url, quality: quality)
+                formatLabel = "JPG SDR"
+            } else {
+                outURL = try convertImageNative(url: url, utType: .jpeg, ext: "jpg", quality: quality, maxWidth: maxWidth, stripMeta: false, stripGPSOnly: false, bitDepth16: false, colorSpace: nil)
+                formatLabel = "JPG"
+            }
+        case .imageHDRtoSDR:
+            outURL = try convertImageHDRtoSDR(url: url, quality: quality)
+            formatLabel = "SDR"
+        case .imageRemoveBg:
+            guard let cgSrc = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let cgImg = CGImageSourceCreateImageAtIndex(cgSrc, 0, nil) else {
+                throw ConversionError.unreadableSource(url.lastPathComponent)
+            }
+            let backdrop: RemoveBgBackdrop = (extraTag == "white") ? .white : .transparent
+            let result = try BackgroundRemover.shared.removeBackground(from: cgImg, backdrop: backdrop, edgeFeather: 0.6)
+            let rec = try saveCGImage(result, near: url, suffix: "_detoure", ext: "png", utType: .png, formatLabel: "PNG α")
+            return rec
         case .imagePNG:
             outURL = try convertImageNative(url: url, utType: .png, ext: "png", quality: 1.0, maxWidth: maxWidth, stripMeta: false, stripGPSOnly: false, bitDepth16: false, colorSpace: nil)
             formatLabel = "PNG"
@@ -304,24 +468,30 @@ final class ConversionEngine {
             outURL = try await convertRawToDNG(url: url, mode: extraTag ?? "lossless")
             formatLabel = "DNG"
         case .videoMP4:
-            outURL = try await convertVideoFFmpeg(url: url, codec: "h264_videotoolbox", ext: "mp4", maxWidth: maxWidth, targetMB: nil)
+            outURL = try await convertVideoFFmpeg(url: url, codec: "h264_videotoolbox", ext: "mp4", maxWidth: maxWidth, targetMB: nil, qualityPercent: Int(round(quality * 100)))
             formatLabel = "MP4"
         case .videoHEVC:
-            outURL = try await convertVideoFFmpeg(url: url, codec: "hevc_videotoolbox", ext: "mp4", maxWidth: maxWidth, targetMB: nil)
+            outURL = try await convertVideoFFmpeg(url: url, codec: "hevc_videotoolbox", ext: "mp4", maxWidth: maxWidth, targetMB: nil, qualityPercent: Int(round(quality * 100)))
             formatLabel = "HEVC"
+        case .videoAV1:
+            outURL = try await convertVideoAV1OrWebM(url: url, isAV1: true, maxWidth: maxWidth, qualityPercent: Int(round(quality * 100)))
+            formatLabel = "AV1"
+        case .videoWEBM:
+            outURL = try await convertVideoAV1OrWebM(url: url, isAV1: false, maxWidth: maxWidth, qualityPercent: Int(round(quality * 100)))
+            formatLabel = "WEBM"
         case .videoProRes:
             let profile = (extraTag == "lt") ? "1" : "0"
             outURL = try await convertVideoProRes(url: url, profile: profile)
             formatLabel = "ProRes"
         case .videoUnder25MB:
             let mb = Double(extraTag ?? "25") ?? 25.0
-            outURL = try await convertVideoFFmpeg(url: url, codec: "hevc_videotoolbox", ext: "mp4", maxWidth: maxWidth ?? 1280, targetMB: mb)
+            outURL = try await convertVideoFFmpeg(url: url, codec: "hevc_videotoolbox", ext: "mp4", maxWidth: maxWidth ?? 1280, targetMB: mb, qualityPercent: 65)
             formatLabel = "< \(Int(mb)) Mo"
         case .videoGIF:
             outURL = try await convertVideoGIF(url: url, maxWidth: maxWidth ?? 720)
             formatLabel = "GIF"
         case .videoExtractAudio:
-            let audioExt = (extraTag == "wav") ? "wav" : "m4a"
+            let audioExt = (extraTag == "wav") ? "wav" : ((extraTag == "mp3") ? "mp3" : "m4a")
             outURL = try await extractAudioFFmpeg(url: url, ext: audioExt, bitrateKbps: bitrateKbps)
             formatLabel = audioExt.uppercased()
         case .videoMute:
@@ -345,6 +515,9 @@ final class ConversionEngine {
         case .audioWAV:
             outURL = try await convertAudioFFmpeg(url: url, ext: "wav", codecArgs: ["-c:a", "pcm_s24le"])
             formatLabel = "WAV"
+        case .audioAIFF:
+            outURL = try await convertAudioFFmpeg(url: url, ext: "aiff", codecArgs: ["-c:a", "pcm_s24be"])
+            formatLabel = "AIFF"
         case .audioNormalizeLUFS:
             let lufs = extraTag ?? "-14"
             outURL = try await convertAudioFFmpeg(url: url, ext: "m4a", codecArgs: ["-af", "loudnorm=I=\(lufs):TP=-1.5:LRA=11", "-c:a", "aac_at", "-b:a", "192k"])
@@ -352,6 +525,14 @@ final class ConversionEngine {
         case .audioMono:
             outURL = try await convertAudioFFmpeg(url: url, ext: "m4a", codecArgs: ["-ac", "1", "-c:a", "aac_at", "-b:a", "128k"])
             formatLabel = "Mono"
+        case .audioDenoise:
+            let nf = extraTag ?? "-28"
+            outURL = try await convertAudioFFmpeg(url: url, ext: "m4a", codecArgs: ["-af", "afftdn=nf=\(nf)", "-c:a", "aac_at", "-b:a", "192k"])
+            formatLabel = L.t("p.denoise")
+        case .audioFade:
+            let fadeDur = Double(extraTag ?? "1.5") ?? 1.5
+            outURL = try await applyAudioFadeFFmpeg(url: url, fadeSeconds: fadeDur)
+            formatLabel = L.t("p.fade")
         default:
             throw ConversionError.encodingFailed("Opération non prise en charge.")
         }
@@ -493,9 +674,37 @@ final class ConversionEngine {
         return outURL
     }
 
-    // MARK: - Vidéo / Audio (VideoToolbox & AudioToolbox via FFmpeg)
+    // MARK: - HDR → SDR, Vidéo / Audio / Séquences / Coupe / Gofile
 
-    private func convertVideoFFmpeg(url: URL, codec: String, ext: String, maxWidth: Int?, targetMB: Double?) async throws -> URL {
+    private func convertImageHDRtoSDR(url: URL, quality: Double) throws -> URL {
+        guard let ciImg = CIImage(contentsOf: url) else {
+            throw ConversionError.unreadableSource(url.lastPathComponent)
+        }
+        let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
+        let extent = ciImg.extent
+        let toned: CIImage
+        if let f = CIFilter(name: "CIToneMapHeadroom") {
+            f.setValue(ciImg, forKey: kCIInputImageKey)
+            f.setValue(1.0, forKey: "inputTargetHeadroom")
+            toned = f.outputImage ?? ciImg
+        } else {
+            toned = ciImg
+        }
+        guard let cg = ciContext.createCGImage(toned, from: extent, format: .RGBA8, colorSpace: srgb) else {
+            throw ConversionError.encodingFailed("Conversion HDR → SDR échouée.")
+        }
+        let outURL = Self.uniqueOutputURL(near: url, suffix: "_sdr", ext: "jpg")
+        guard let dest = CGImageDestinationCreateWithURL(outURL as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else {
+            throw ConversionError.encodingFailed("Destination JPG invalide.")
+        }
+        CGImageDestinationAddImage(dest, cg, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else {
+            throw ConversionError.encodingFailed("Écriture JPG SDR échouée.")
+        }
+        return outURL
+    }
+
+    private func convertVideoFFmpeg(url: URL, codec: String, ext: String, maxWidth: Int?, targetMB: Double?, qualityPercent: Int = 68) async throws -> URL {
         guard let ffmpeg = Self.ffmpegURL else { throw ConversionError.missingFFmpeg }
         let outURL = Self.uniqueOutputURL(near: url, ext: ext)
         var args = ["-y", "-i", url.path]
@@ -512,7 +721,8 @@ final class ConversionEngine {
             let videoKbps = max(350, totalKbps - 128)
             args += ["-b:v", "\(videoKbps)k", "-maxrate", "\(Int(Double(videoKbps) * 1.2))k", "-bufsize", "\(videoKbps * 2)k"]
         } else {
-            args += ["-q:v", "65"]
+            let qv = max(30, min(95, qualityPercent))
+            args += ["-q:v", "\(qv)"]
         }
         if codec == "hevc_videotoolbox" {
             args += ["-tag:v", "hvc1"]
@@ -520,6 +730,199 @@ final class ConversionEngine {
         args += ["-c:a", "aac_at", "-b:a", "128k", "-movflags", "+faststart", outURL.path]
         try await runProcess(executable: ffmpeg, arguments: args)
         return outURL
+    }
+
+    private func convertVideoAV1OrWebM(url: URL, isAV1: Bool, maxWidth: Int?, qualityPercent: Int) async throws -> URL {
+        guard let ffmpeg = Self.ffmpegURL else { throw ConversionError.missingFFmpeg }
+        let ext = isAV1 ? "mp4" : "webm"
+        let outURL = Self.uniqueOutputURL(near: url, suffix: isAV1 ? "_av1" : "", ext: ext)
+        var args = ["-y", "-i", url.path]
+        if let mw = maxWidth {
+            args += ["-vf", "scale='min(\(mw),iw)':-2"]
+        }
+        let crf = max(18, min(46, Int(round(52.0 - (Double(qualityPercent) / 100.0) * 32.0))))
+        if isAV1 {
+            args += ["-c:v", "libsvtav1", "-crf", "\(crf)", "-preset", "6", "-c:a", "aac_at", "-b:a", "128k", "-movflags", "+faststart", outURL.path]
+        } else {
+            args += ["-c:v", "libvpx-vp9", "-crf", "\(crf)", "-b:v", "0", "-row-mt", "1", "-c:a", "libopus", "-b:a", "128k", outURL.path]
+        }
+        try await runProcess(executable: ffmpeg, arguments: args)
+        return outURL
+    }
+
+    private func applyAudioFadeFFmpeg(url: URL, fadeSeconds: Double) async throws -> URL {
+        guard let ffmpeg = Self.ffmpegURL else { throw ConversionError.missingFFmpeg }
+        let asset = AVURLAsset(url: url)
+        let dur = (try? await asset.load(.duration).seconds) ?? 10.0
+        let d = min(fadeSeconds, max(0.2, dur * 0.45))
+        let outStart = max(0, dur - d)
+        let filter = String(format: "afade=t=in:st=0:d=%.2f,afade=t=out:st=%.2f:d=%.2f", d, outStart, d)
+        let outURL = Self.uniqueOutputURL(near: url, suffix: "_fade", ext: "m4a")
+        let args = ["-y", "-i", url.path, "-vn", "-af", filter, "-c:a", "aac_at", "-b:a", "192k", outURL.path]
+        try await runProcess(executable: ffmpeg, arguments: args)
+        return outURL
+    }
+
+    private func convertSequence(firstURL: URL, operation: ActionOperation, extraTag: String?) async throws -> URL {
+        guard let ffmpeg = Self.ffmpegURL else { throw ConversionError.missingFFmpeg }
+        guard let seq = FileTypeDetector.detectImageSequence(for: firstURL) else {
+            throw ConversionError.unreadableSource(firstURL.lastPathComponent)
+        }
+        let fps = extraTag ?? "24"
+        let baseOut = seq.directory.appendingPathComponent("\(seq.prefix.trimmingCharacters(in: CharacterSet(charactersIn: "._-")))")
+
+        switch operation {
+        case .seqMP4Rec709:
+            let outURL = Self.uniqueOutputURL(near: baseOut, suffix: "_rec709", ext: "mp4")
+            let args = [
+                "-y", "-framerate", fps, "-start_number", "\(seq.startFrame)",
+                "-i", seq.ffmpegPatternPath,
+                "-vf", "zscale=t=linear:npl=100,format=gbrpf32le,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p",
+                "-c:v", "h264_videotoolbox", "-q:v", "72", "-movflags", "+faststart", outURL.path
+            ]
+            try await runProcess(executable: ffmpeg, arguments: args)
+            return outURL
+
+        case .seqProRes4444:
+            let outURL = Self.uniqueOutputURL(near: baseOut, suffix: "_prores4444", ext: "mov")
+            let args = [
+                "-y", "-framerate", fps, "-start_number", "\(seq.startFrame)",
+                "-i", seq.ffmpegPatternPath,
+                "-c:v", "prores_videotoolbox", "-profile:v", "4", outURL.path
+            ]
+            try await runProcess(executable: ffmpeg, arguments: args)
+            return outURL
+
+        case .seqPNG16:
+            let outURL = Self.uniqueOutputURL(near: firstURL, suffix: "_16b", ext: "png")
+            let args = ["-y", "-i", firstURL.path, "-pix_fmt", "rgb48be", outURL.path]
+            try await runProcess(executable: ffmpeg, arguments: args)
+            return outURL
+
+        case .seqContactSheet:
+            let grid = (extraTag == "5x4") ? "5x4" : "4x4"
+            let tiles = (extraTag == "5x4") ? 20 : 16
+            let step = max(1, seq.frameCount / tiles)
+            let outURL = Self.uniqueOutputURL(near: baseOut, suffix: "_planche", ext: "png")
+            let args = [
+                "-y", "-start_number", "\(seq.startFrame)",
+                "-i", seq.ffmpegPatternPath,
+                "-vf", "select='not(mod(n\\,\(step)))',scale=480:-1,tile=\(grid)",
+                "-frames:v", "1", outURL.path
+            ]
+            try await runProcess(executable: ffmpeg, arguments: args)
+            return outURL
+
+        default:
+            throw ConversionError.encodingFailed("Opération séquence non prise en charge.")
+        }
+    }
+
+    /// Coupe vidéo (sans réencodage `-c copy` ou encodée MP4/HEVC/GIF, Origine / 1080p / 720p).
+    func trimVideo(url: URL, startSec: Double, endSec: Double, mode: String, maxWidth: Int?) async throws -> ConversionRecord {
+        guard let ffmpeg = Self.ffmpegURL else { throw ConversionError.missingFFmpeg }
+        let start = Date()
+        let inBytes = FileTypeDetector.totalBytes(for: [url])
+        let s = max(0, startSec)
+        let dur = max(0.1, endSec - s)
+
+        let ext: String
+        var args: [String] = ["-y", "-ss", String(format: "%.3f", s), "-i", url.path, "-t", String(format: "%.3f", dur)]
+
+        if mode == "copy" {
+            ext = url.pathExtension.isEmpty ? "mp4" : url.pathExtension.lowercased()
+            let outURL = Self.uniqueOutputURL(near: url, suffix: "_coupe", ext: ext)
+            args += ["-c", "copy", "-avoid_negative_ts", "make_zero", outURL.path]
+            try await runProcess(executable: ffmpeg, arguments: args)
+            let outBytes = FileTypeDetector.totalBytes(for: [outURL])
+            return ConversionRecord(id: UUID(), date: Date(), sourceName: url.lastPathComponent, targetFormat: "Trim (copy)", inputBytes: inBytes, outputBytes: outBytes, outputPath: outURL.path, durationSec: Date().timeIntervalSince(start))
+        } else if mode == "gif" {
+            let mw = maxWidth ?? 720
+            let outURL = Self.uniqueOutputURL(near: url, suffix: "_coupe", ext: "gif")
+            let filter = "fps=15,scale='min(\(mw),iw)':-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse"
+            args += ["-vf", filter, outURL.path]
+            try await runProcess(executable: ffmpeg, arguments: args)
+            let outBytes = FileTypeDetector.totalBytes(for: [outURL])
+            return ConversionRecord(id: UUID(), date: Date(), sourceName: url.lastPathComponent, targetFormat: "Trim GIF", inputBytes: inBytes, outputBytes: outBytes, outputPath: outURL.path, durationSec: Date().timeIntervalSince(start))
+        } else {
+            let codec = (mode == "hevc") ? "hevc_videotoolbox" : "h264_videotoolbox"
+            let outURL = Self.uniqueOutputURL(near: url, suffix: "_coupe", ext: "mp4")
+            if let mw = maxWidth {
+                args += ["-vf", "scale='min(\(mw),iw)':-2"]
+            }
+            args += ["-c:v", codec, "-q:v", "70"]
+            if codec == "hevc_videotoolbox" { args += ["-tag:v", "hvc1"] }
+            args += ["-c:a", "aac_at", "-b:a", "128k", "-movflags", "+faststart", outURL.path]
+            try await runProcess(executable: ffmpeg, arguments: args)
+            let outBytes = FileTypeDetector.totalBytes(for: [outURL])
+            return ConversionRecord(id: UUID(), date: Date(), sourceName: url.lastPathComponent, targetFormat: mode == "hevc" ? "Trim HEVC" : "Trim MP4", inputBytes: inBytes, outputBytes: outBytes, outputPath: outURL.path, durationSec: Date().timeIntervalSince(start))
+        }
+    }
+
+    /// Détecte les coupes de plans d'une vidéo (timestamps en secondes) via FFmpeg `select=gt(scene,0.32)`.
+    func detectVideoSceneCuts(url: URL) async -> [Double] {
+        guard let ffmpeg = Self.ffmpegURL else { return [] }
+        return await withCheckedContinuation { cont in
+            DispatchQueue.global(qos: .utility).async {
+                let proc = Process()
+                proc.executableURL = ffmpeg
+                proc.arguments = [
+                    "-i", url.path,
+                    "-vf", "select='gt(scene,0.32)',showinfo",
+                    "-f", "null", "-"
+                ]
+                let errPipe = Pipe()
+                proc.standardError = errPipe
+                proc.standardOutput = FileHandle.nullDevice
+                do {
+                    try proc.run()
+                    let data = errPipe.fileHandleForReading.readDataToEndOfFile()
+                    proc.waitUntilExit()
+                    let text = String(data: data, encoding: .utf8) ?? ""
+                    var cuts: [Double] = []
+                    if let regex = try? NSRegularExpression(pattern: "pts_time:([0-9]+\\.?[0-9]*)") {
+                        let ns = text as NSString
+                        for m in regex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+                            if let t = Double(ns.substring(with: m.range(at: 1))), t > 0.25 {
+                                cuts.append(t)
+                            }
+                        }
+                    }
+                    cont.resume(returning: cuts)
+                } catch {
+                    cont.resume(returning: [])
+                }
+            }
+        }
+    }
+
+    /// Upload anonyme gratuit sur gofile.io (après confirmation utilisateur) et retourne l'URL publique.
+    private func uploadToGofile(fileURL: URL) async throws -> String {
+        let endpoint = URL(string: "https://upload.gofile.io/uploadfile")!
+        let boundary = "Boundary-\(UUID().uuidString)"
+        var req = URLRequest(url: endpoint)
+        req.httpMethod = "POST"
+        req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        req.timeoutInterval = 120
+
+        let fileData = try Data(contentsOf: fileURL)
+        var body = Data()
+        body.append("--\(boundary)\r\n".data(using: .utf8)!)
+        body.append("Content-Disposition: form-data; name=\"file\"; filename=\"\(fileURL.lastPathComponent)\"\r\n".data(using: .utf8)!)
+        body.append("Content-Type: application/octet-stream\r\n\r\n".data(using: .utf8)!)
+        body.append(fileData)
+        body.append("\r\n--\(boundary)--\r\n".data(using: .utf8)!)
+
+        let (data, response) = try await URLSession.shared.upload(for: req, from: body)
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            throw ConversionError.processFailed("Envoi Gofile refusé.")
+        }
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let d = json["data"] as? [String: Any],
+              let page = d["downloadPage"] as? String else {
+            throw ConversionError.processFailed("Réponse Gofile inattendue.")
+        }
+        return page
     }
 
     private func convertVideoProRes(url: URL, profile: String) async throws -> URL {
@@ -545,6 +948,8 @@ final class ConversionEngine {
         let args: [String]
         if ext == "wav" {
             args = ["-y", "-i", url.path, "-vn", "-c:a", "pcm_s24le", outURL.path]
+        } else if ext == "mp3" {
+            args = ["-y", "-i", url.path, "-vn", "-c:a", "libmp3lame", "-b:a", "\(bitrateKbps)k", outURL.path]
         } else {
             args = ["-y", "-i", url.path, "-vn", "-c:a", "aac_at", "-b:a", "\(bitrateKbps)k", outURL.path]
         }

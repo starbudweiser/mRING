@@ -124,8 +124,58 @@ final class AppStore: ObservableObject {
             settings: settings,
             isDark: dark
         ) { [weak self] petal, sub in
-            self?.runConversion(urls: urls, petal: petal, subPreset: sub)
+            guard let self else { return }
+            let clickPt = NSEvent.mouseLocation
+            // Sous-pétale « Couper » d'un format vidéo → ouvre la mini-fenêtre de coupe vidéo
+            if sub?.extraTag == "trim", let first = urls.first {
+                QuickToolPanelController.shared.open(operation: .videoTrim, url: first, extraTag: nil, at: clickPt) { [weak self] rec in
+                    self?.showQuickSavedToast(rec)
+                }
+                return
+            }
+            // Détourage HD : si le modèle n'est pas installé ou si « Fenêtre » est choisi, ouvre la mini-fenêtre
+            if petal.operation == .imageRemoveBg, let first = urls.first,
+               (!BackgroundRemover.shared.isInstalled || sub == nil || sub?.extraTag == "panel") {
+                QuickToolPanelController.shared.open(operation: .imageRemoveBg, url: first, extraTag: sub?.extraTag, at: clickPt) { [weak self] rec in
+                    self?.showQuickSavedToast(rec)
+                }
+                return
+            }
+            // Autres outils visuels interactifs → mini-fenêtre flottante sous la souris
+            if petal.operation.opensQuickPanel, petal.operation != .imageRemoveBg, let first = urls.first {
+                QuickToolPanelController.shared.open(operation: petal.operation, url: first, extraTag: sub?.extraTag, at: clickPt) { [weak self] rec in
+                    self?.showQuickSavedToast(rec)
+                }
+                return
+            }
+            self.runConversion(urls: urls, petal: petal, subPreset: sub)
         }
+    }
+
+    private func showQuickSavedToast(_ rec: ConversionRecord) {
+        toastOverlay.update(
+            progress: ConversionJobProgress(
+                title: URL(fileURLWithPath: rec.outputPath).lastPathComponent,
+                subtitle: "\(rec.targetFormat) · \(FileTypeDetector.formatBytes(rec.outputBytes))",
+                fraction: 1.0,
+                isDone: true,
+                isError: false
+            ),
+            isDark: isDarkResolved,
+            cornerRadius: settings.cornerRadius
+        )
+    }
+
+    func recordConversion(_ rec: ConversionRecord) {
+        history.insert(rec, at: 0)
+        if history.count > 200 {
+            history = Array(history.prefix(200))
+        }
+        saveHistory()
+    }
+
+    func save() {
+        saveSettings()
     }
 
     func presentTestWheel() {

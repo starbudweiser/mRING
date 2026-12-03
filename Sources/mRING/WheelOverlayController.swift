@@ -736,8 +736,9 @@ final class WheelOverlayController {
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
         let view = WheelCanvasView(frame: NSRect(x: 0, y: 0, width: size, height: size))
-        view.petals = BuiltinPacks.petals(for: mediaKind, mode: mode, preferredPackID: settings.activePackID)
-        view.mode = mode
+        var activeMode = mode
+        view.petals = BuiltinPacks.petals(for: mediaKind, mode: activeMode, preferredPackID: settings.activePackID, qualitySettings: settings.formatQuality)
+        view.mode = activeMode
         view.skin = settings.skin
         view.palette = settings.palette
         view.labelLayout = settings.labelLayout
@@ -761,8 +762,29 @@ final class WheelOverlayController {
         canvas = view
 
         keyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] ev in
-            if ev.keyCode == 53 {
+            if ev.keyCode == 53 { // Échap
                 DispatchQueue.main.async { self?.hide() }
+            } else if ev.keyCode == 48 || ev.keyCode == 18 || ev.keyCode == 19 || ev.keyCode == 20 {
+                // Tab / 1 / 2 / 3 : bascule instantanée entre les 3 couches (Convertir / Outils / Actions)
+                DispatchQueue.main.async {
+                    guard let self, let v = self.canvas else { return }
+                    let next: WheelMode
+                    switch ev.keyCode {
+                    case 18: next = .convert
+                    case 19: next = .tools
+                    case 20: next = .actions
+                    default:
+                        let all: [WheelMode] = [.convert, .tools, .actions]
+                        let idx = all.firstIndex(of: activeMode) ?? 0
+                        next = all[(idx + 1) % all.count]
+                    }
+                    activeMode = next
+                    v.mode = activeMode
+                    v.activePetalIndex = -1
+                    v.activeSubIndex = -1
+                    v.petals = BuiltinPacks.petals(for: mediaKind, mode: activeMode, preferredPackID: settings.activePackID, qualitySettings: settings.formatQuality)
+                    v.playAppearAnimation(settings.wheelAnimation)
+                }
             }
         }
         clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in

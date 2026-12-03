@@ -32,6 +32,7 @@ struct MainWindowView: View {
     @ObservedObject var store: AppStore
     @ObservedObject var updater = Updater.shared
     @ObservedObject var serviceManager = SystemServiceManager.shared
+    @ObservedObject var remover = BackgroundRemover.shared
 
     @State private var selectedTab: NavTab = .wheel
     @State private var previewMode: WheelMode = .convert
@@ -307,20 +308,22 @@ struct MainWindowView: View {
                     accentActive: true
                 ) { mode in
                     previewMode = mode
-                    activePetalIndex = 0
+                    activePetalIndex = -1
+                    animPreviewTrigger += 1
                 }
                 Spacer()
                 segmentedRow(
-                    items: [MediaKind.image, .raw, .video, .audio],
+                    items: [MediaKind.image, .raw, .video, .audio, .sequence],
                     selected: previewType,
                     title: { L.t($0.labelKey) },
                     accentActive: false
                 ) { kind in
                     previewType = kind
-                    if let matchingPack = BuiltinPacks.all.first(where: { $0.mediaKind == kind }) {
+                    if let matchingPack = BuiltinPacks.all.first(where: { $0.mediaKind == kind && $0.mode == .convert }) {
                         store.settings.activePackID = matchingPack.id
                     }
-                    activePetalIndex = 0
+                    activePetalIndex = -1
+                    animPreviewTrigger += 1
                 }
             }
 
@@ -344,7 +347,12 @@ struct MainWindowView: View {
                         }
                     }
 
-                    let currentPetals = BuiltinPacks.petals(for: previewType, mode: previewMode, preferredPackID: store.settings.activePackID)
+                    let currentPetals = BuiltinPacks.petals(
+                        for: previewType,
+                        mode: previewMode,
+                        preferredPackID: store.settings.activePackID,
+                        qualitySettings: store.settings.formatQuality
+                    )
                     WheelPreviewRepresentable(
                         petals: currentPetals,
                         mode: previewMode,
@@ -900,6 +908,83 @@ struct MainWindowView: View {
                 .padding(14)
                 .background(cardBackground)
 
+                // Qualité par format (pilote la roue et l'estimation de taille)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(L.t("settings.qualityByFormat"))
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundColor(colors.textMuted)
+
+                    qualitySliderRow("JPG", value: $store.settings.formatQuality.jpgQuality, range: 40...100, unit: "%")
+                    qualitySliderRow("WEBP", value: $store.settings.formatQuality.webpQuality, range: 40...100, unit: "%")
+                    qualitySliderRow("AVIF", value: $store.settings.formatQuality.avifQuality, range: 30...95, unit: "%")
+                    qualitySliderRow("MP4 (H.264)", value: $store.settings.formatQuality.mp4Quality, range: 35...95, unit: "%")
+                    qualitySliderRow("HEVC (H.265)", value: $store.settings.formatQuality.hevcQuality, range: 35...95, unit: "%")
+                    qualitySliderRow("AV1 / WEBM", value: $store.settings.formatQuality.av1Quality, range: 35...95, unit: "%")
+
+                    Divider().overlay(colors.border)
+
+                    bitratePickerRow("MP3", value: $store.settings.formatQuality.mp3Bitrate, choices: [128, 192, 256, 320])
+                    bitratePickerRow("M4A (AAC)", value: $store.settings.formatQuality.m4aBitrate, choices: [128, 192, 256, 320])
+                    bitratePickerRow("OPUS", value: $store.settings.formatQuality.opusBitrate, choices: [64, 96, 128, 192])
+                }
+                .padding(14)
+                .background(cardBackground)
+
+                // Détourage HD CoreML (RMBG-1.4, hors Apple Vision)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(L.t("settings.rmbgTitle"))
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundColor(colors.textMuted)
+
+                    Text(L.t("settings.rmbgDesc"))
+                        .font(.system(size: 12))
+                        .foregroundColor(colors.textMuted)
+
+                    HStack {
+                        switch remover.state {
+                        case .ready:
+                            Text("\(L.t("settings.available")) · \(remover.installedSizeText)")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(colors.success)
+                            Spacer()
+                            Button(L.t("rmbg.removeBtn")) {
+                                remover.removeInstalledModel()
+                            }
+                            .buttonStyle(FlatPillButtonStyle(colors: colors, primary: false, radius: max(4, r * 0.55)))
+                        case .downloading(let p):
+                            ProgressView(value: p)
+                                .tint(colors.accent)
+                            Text("\(Int(p * 100)) %")
+                                .font(.system(size: 11.5, design: .monospaced))
+                                .foregroundColor(colors.textMuted)
+                        case .compiling:
+                            ProgressView().controlSize(.small)
+                            Text(L.t("rmbg.compiling"))
+                                .font(.system(size: 12))
+                                .foregroundColor(colors.textMuted)
+                            Spacer()
+                        case .notInstalled, .failed:
+                            if case .failed(let msg) = remover.state {
+                                Text(msg)
+                                    .font(.system(size: 11.5))
+                                    .foregroundColor(colors.danger)
+                                    .lineLimit(1)
+                            } else {
+                                Text(L.t("rmbg.notInstalled"))
+                                    .font(.system(size: 12))
+                                    .foregroundColor(colors.textMuted)
+                            }
+                            Spacer()
+                            Button(L.t("rmbg.downloadBtn")) {
+                                Task { try? await remover.downloadAndCompileModel() }
+                            }
+                            .buttonStyle(FlatPillButtonStyle(colors: colors, primary: true, radius: max(4, r * 0.55)))
+                        }
+                    }
+                }
+                .padding(14)
+                .background(cardBackground)
+
                 // Moteurs locaux détectés
                 VStack(alignment: .leading, spacing: 8) {
                     Text(L.t("settings.engines"))
@@ -955,6 +1040,41 @@ struct MainWindowView: View {
         case .available(let v):   return L.t("upd.available", v)
         case .downloading:        return L.t("upd.downloading")
         case .failed(let msg):    return msg
+        }
+    }
+
+    private func qualitySliderRow(_ label: String, value: Binding<Int>, range: ClosedRange<Int>, unit: String) -> some View {
+        HStack(spacing: 10) {
+            Text(label)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundColor(colors.text)
+                .frame(width: 96, alignment: .leading)
+            Slider(
+                value: Binding(get: { Double(value.wrappedValue) }, set: { value.wrappedValue = Int($0.rounded()) }),
+                in: Double(range.lowerBound)...Double(range.upperBound),
+                step: 1
+            )
+            .tint(colors.accent)
+            Text("\(value.wrappedValue) \(unit)")
+                .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                .foregroundColor(colors.textMuted)
+                .frame(width: 48, alignment: .trailing)
+        }
+    }
+
+    private func bitratePickerRow(_ label: String, value: Binding<Int>, choices: [Int]) -> some View {
+        HStack(spacing: 10) {
+            Text(label)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundColor(colors.text)
+                .frame(width: 96, alignment: .leading)
+            Spacer()
+            segmentedRow(
+                items: choices,
+                selected: value.wrappedValue,
+                title: { "\($0)k" },
+                accentActive: true
+            ) { value.wrappedValue = $0 }
         }
     }
 
