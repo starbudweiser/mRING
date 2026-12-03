@@ -36,7 +36,7 @@ struct MainWindowView: View {
     @State private var selectedTab: NavTab = .wheel
     @State private var previewMode: WheelMode = .convert
     @State private var previewType: MediaKind = .raw
-    @State private var activePetalIndex: Int = 0
+    @State private var activePetalIndex: Int = -1
     @State private var animPreviewTrigger: Int = 0
     @State private var runningApps: [RunningAppInfo] = []
 
@@ -336,6 +336,7 @@ struct MainWindowView: View {
                         }
                         controlChipRow(label: L.t("ctrl.anim"), items: WheelAnimation.allCases, selected: store.settings.wheelAnimation, title: { L.t($0.labelKey) }) { anim in
                             store.settings.wheelAnimation = anim
+                            activePetalIndex = -1
                             animPreviewTrigger += 1
                         }
                     }

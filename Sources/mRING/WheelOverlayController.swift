@@ -9,7 +9,9 @@ enum WheelHit: Equatable {
     case subPetal(Int, Int)
 }
 
-/// Vue native CoreGraphics haute précision pour la roue radiale (utilisée à la fois dans le panneau flottant et l'aperçu).
+/// Vue native CoreGraphics haute précision pour la roue radiale.
+/// Par défaut aucun pétale n'est déplié (`activePetalIndex = -1`) : le 2e anneau s'ouvre uniquement au survol.
+/// Animations d'apparition chorégraphiées pétale par pétale à 120 ips, timer coupé dès la fin (0 % CPU au repos).
 final class WheelCanvasView: NSView {
     var petals: [WheelPetal] = [] { didSet { needsDisplay = true } }
     var mode: WheelMode = .convert { didSet { needsDisplay = true } }
@@ -20,7 +22,19 @@ final class WheelCanvasView: NSView {
     var sourceBytes: Int64 = 4_800_000 { didSet { needsDisplay = true } }
     var fileCount: Int = 1 { didSet { needsDisplay = true } }
 
-    var activePetalIndex: Int = 0 { didSet { needsDisplay = true } }
+    /// `-1` = roue fermée (aucun format pré-sélectionné, 2e anneau masqué).
+    var activePetalIndex: Int = -1 {
+        didSet {
+            if activePetalIndex != oldValue {
+                if activePetalIndex >= 0 {
+                    startSubRingAnimation()
+                } else {
+                    stopSubRingAnimation()
+                }
+                needsDisplay = true
+            }
+        }
+    }
     var activeSubIndex: Int = -1 { didSet { needsDisplay = true } }
 
     var onSelect: ((WheelPetal, SubPreset?) -> Void)?
@@ -28,6 +42,17 @@ final class WheelCanvasView: NSView {
     var onCancel: (() -> Void)?
 
     private var trackingArea: NSTrackingArea?
+
+    // État d'animation chorégraphiée pétale par pétale
+    private var appearStyle: WheelAnimation = .cascade
+    private var appearStartTime: CFTimeInterval = 0
+    private var appearActive: Bool = false
+    private var appearTimer: Timer?
+
+    // État d'animation d'ouverture du 2e anneau au survol
+    private var subStartTime: CFTimeInterval = 0
+    private var subActive: Bool = false
+    private var subTimer: Timer?
 
     override var isFlipped: Bool { false }
 
@@ -41,84 +66,163 @@ final class WheelCanvasView: NSView {
         wantsLayer = true
     }
 
-    /// Joue une animation d'apparition CoreAnimation (GPU, 120 ips, respecte « Réduire les animations »).
+    deinit {
+        appearTimer?.invalidate()
+        subTimer?.invalidate()
+    }
+
+    /// Lance l'animation d'apparition chorégraphiée pétale par pétale (respecte « Réduire les animations »).
     func playAppearAnimation(_ style: WheelAnimation) {
-        wantsLayer = true
-        guard let layer else { return }
-        layer.removeAllAnimations()
-
-        let effective: WheelAnimation = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-            ? (style == .none ? .none : .fade)
-            : style
-
-        guard effective != .none else {
-            layer.opacity = 1
-            layer.transform = CATransform3DIdentity
+        stopAppearAnimation()
+        let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if style == .none {
+            appearActive = false
+            needsDisplay = true
             return
         }
 
-        let cx = bounds.midX
-        let cy = bounds.midY
+        appearStyle = style
+        appearStartTime = CACurrentMediaTime()
+        appearActive = true
+        needsDisplay = true
 
-        func centeredTransform(scale: CGFloat = 1.0, angleRad: CGFloat = 0.0, dy: CGFloat = 0.0) -> CATransform3D {
-            var t = CATransform3DIdentity
-            t = CATransform3DTranslate(t, cx, cy + dy, 0)
-            if angleRad != 0 { t = CATransform3DRotate(t, angleRad, 0, 0, 1) }
-            if scale != 1 { t = CATransform3DScale(t, scale, scale, 1) }
-            t = CATransform3DTranslate(t, -cx, -cy, 0)
-            return t
+        let totalDuration: CFTimeInterval = reduce ? 0.14 : (style == .cascade ? 0.30 : (style == .wave ? 0.28 : 0.24))
+        appearTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 120.0, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            let dt = CACurrentMediaTime() - self.appearStartTime
+            if dt >= totalDuration {
+                self.stopAppearAnimation()
+            }
+            self.needsDisplay = true
+        }
+        if let t = appearTimer {
+            RunLoop.main.add(t, forMode: .common)
+        }
+    }
+
+    private func stopAppearAnimation() {
+        appearTimer?.invalidate()
+        appearTimer = nil
+        appearActive = false
+    }
+
+    private func startSubRingAnimation() {
+        stopSubRingAnimation()
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            subActive = false
+            return
+        }
+        subStartTime = CACurrentMediaTime()
+        subActive = true
+        subTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 120.0, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            let dt = CACurrentMediaTime() - self.subStartTime
+            if dt >= 0.17 {
+                self.stopSubRingAnimation()
+            }
+            self.needsDisplay = true
+        }
+        if let t = subTimer {
+            RunLoop.main.add(t, forMode: .common)
+        }
+    }
+
+    private func stopSubRingAnimation() {
+        subTimer?.invalidate()
+        subTimer = nil
+        subActive = false
+    }
+
+    // MARK: - Courbes d'accélération
+
+    private func clamp01(_ x: CGFloat) -> CGFloat { max(0, min(1, x)) }
+
+    private func easeOutCubic(_ x: CGFloat) -> CGFloat {
+        let t = clamp01(x)
+        let inv = 1 - t
+        return 1 - inv * inv * inv
+    }
+
+    private func easeOutBack(_ x: CGFloat, overshoot: CGFloat = 1.15) -> CGFloat {
+        let t = clamp01(x) - 1
+        return 1 + (overshoot + 1) * t * t * t + overshoot * t * t
+    }
+
+    private struct PetalPose {
+        let alpha: CGFloat
+        let radialOffset: CGFloat
+        let scale: CGFloat
+        let rotationDeg: CGFloat
+    }
+
+    private func petalPose(index i: Int, count n: Int) -> PetalPose {
+        guard appearActive else {
+            return PetalPose(alpha: 1, radialOffset: 0, scale: 1, rotationDeg: 0)
+        }
+        let dt = CGFloat(CACurrentMediaTime() - appearStartTime)
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let e = easeOutCubic(dt / 0.13)
+            return PetalPose(alpha: e, radialOffset: 0, scale: 1, rotationDeg: 0)
         }
 
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 0.0
-        fade.toValue = 1.0
-        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
-
-        switch effective {
-        case .fade:
-            fade.duration = 0.13
-            layer.add(fade, forKey: "mring.fade")
-
-        case .spring:
-            fade.duration = 0.12
-            let spring = CASpringAnimation(keyPath: "transform")
-            spring.fromValue = NSValue(caTransform3D: centeredTransform(scale: 0.86))
-            spring.toValue = NSValue(caTransform3D: CATransform3DIdentity)
-            spring.stiffness = 440
-            spring.damping = 28
-            spring.mass = 0.9
-            spring.duration = spring.settlingDuration
-            layer.add(fade, forKey: "mring.fade")
-            layer.add(spring, forKey: "mring.transform")
+        switch appearStyle {
+        case .cascade:
+            // Pétale par pétale en cascade horaire (décalage 26 ms chacun)
+            let delay = 0.025 + CGFloat(i) * 0.026
+            let raw = clamp01((dt - delay) / 0.145)
+            let e = easeOutBack(raw, overshoot: 0.9)
+            let a = easeOutCubic(raw * 1.25)
+            return PetalPose(alpha: a, radialOffset: (1 - e) * -22, scale: 0.88 + 0.12 * e, rotationDeg: 0)
 
         case .bloom:
-            fade.duration = 0.14
-            let spring = CASpringAnimation(keyPath: "transform")
-            spring.fromValue = NSValue(caTransform3D: centeredTransform(scale: 0.78, angleRad: -0.24))
-            spring.toValue = NSValue(caTransform3D: CATransform3DIdentity)
-            spring.stiffness = 380
-            spring.damping = 26
-            spring.mass = 0.95
-            spring.duration = spring.settlingDuration
-            layer.add(fade, forKey: "mring.fade")
-            layer.add(spring, forKey: "mring.transform")
+            // Éclosion simultanée façon rosace (jaillissement radial + rotation individuelle)
+            let raw = clamp01(dt / 0.21)
+            let e = easeOutBack(raw, overshoot: 1.0)
+            let a = easeOutCubic(raw * 1.3)
+            return PetalPose(alpha: a, radialOffset: (1 - e) * -28, scale: 0.82 + 0.18 * e, rotationDeg: (1 - easeOutCubic(raw)) * -18)
 
-        case .slide:
-            fade.duration = 0.15
-            let slide = CABasicAnimation(keyPath: "transform")
-            slide.fromValue = NSValue(caTransform3D: centeredTransform(scale: 0.95, dy: -12))
-            slide.toValue = NSValue(caTransform3D: CATransform3DIdentity)
-            slide.duration = 0.17
-            slide.timingFunction = CAMediaTimingFunction(controlPoints: 0.16, 1.0, 0.3, 1.0)
-            layer.add(fade, forKey: "mring.fade")
-            layer.add(slide, forKey: "mring.transform")
+        case .wave:
+            // Onde symétrique de 12 h vers 6 h (0 -> 1 & 5 -> 2 & 4 -> 3)
+            let distFromTop = min(i, n - i)
+            let delay = 0.02 + CGFloat(distFromTop) * 0.042
+            let raw = clamp01((dt - delay) / 0.15)
+            let e = easeOutBack(raw, overshoot: 0.95)
+            let a = easeOutCubic(raw * 1.3)
+            return PetalPose(alpha: a, radialOffset: (1 - e) * -24, scale: 0.86 + 0.14 * e, rotationDeg: 0)
+
+        case .iris:
+            // Diaphragme photo : rotation d'ensemble des lamelles + ouverture
+            let raw = clamp01(dt / 0.22)
+            let e = easeOutCubic(raw)
+            let b = easeOutBack(raw, overshoot: 0.6)
+            return PetalPose(alpha: easeOutCubic(raw * 1.4), radialOffset: (1 - b) * -18, scale: 0.85 + 0.15 * b, rotationDeg: (1 - e) * 28)
 
         case .none:
-            break
+            return PetalPose(alpha: 1, radialOffset: 0, scale: 1, rotationDeg: 0)
         }
-        layer.opacity = 1
-        layer.transform = CATransform3DIdentity
     }
+
+    private func hubPose() -> (alpha: CGFloat, scale: CGFloat) {
+        guard appearActive else { return (1, 1) }
+        let dt = CGFloat(CACurrentMediaTime() - appearStartTime)
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            return (easeOutCubic(dt / 0.12), 1)
+        }
+        let raw = clamp01(dt / 0.15)
+        let e = easeOutBack(raw, overshoot: 0.8)
+        return (easeOutCubic(raw * 1.4), 0.72 + 0.28 * e)
+    }
+
+    private func subPetalPose(subIndex j: Int) -> (alpha: CGFloat, radialOffset: CGFloat) {
+        guard subActive else { return (1, 0) }
+        let dt = CGFloat(CACurrentMediaTime() - subStartTime)
+        let delay = CGFloat(j) * 0.018
+        let raw = clamp01((dt - delay) / 0.115)
+        let e = easeOutBack(raw, overshoot: 0.75)
+        return (easeOutCubic(raw * 1.35), (1 - e) * -16)
+    }
+
+    // MARK: - Souris & survol
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -133,6 +237,14 @@ final class WheelCanvasView: NSView {
         )
         addTrackingArea(area)
         trackingArea = area
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        if activePetalIndex != -1 || activeSubIndex != -1 {
+            activePetalIndex = -1
+            activeSubIndex = -1
+            onHoverChange?(-1, -1)
+        }
     }
 
     override func mouseMoved(with event: NSEvent) {
@@ -166,17 +278,21 @@ final class WheelCanvasView: NSView {
                 activeSubIndex = sIdx
                 onHoverChange?(pIdx, sIdx)
             }
-        default:
-            break
+        case .hub, .outside:
+            if activePetalIndex != -1 || activeSubIndex != -1 {
+                activePetalIndex = -1
+                activeSubIndex = -1
+                onHoverChange?(-1, -1)
+            }
         }
     }
 
     private func triggerSelection(at point: CGPoint) {
         let hit = hitTestWheel(at: point)
         switch hit {
-        case .petal(let idx) where idx < petals.count:
+        case .petal(let idx) where idx >= 0 && idx < petals.count:
             onSelect?(petals[idx], nil)
-        case .subPetal(let pIdx, let sIdx) where pIdx < petals.count && sIdx < petals[pIdx].subPresets.count:
+        case .subPetal(let pIdx, let sIdx) where pIdx >= 0 && pIdx < petals.count && sIdx >= 0 && sIdx < petals[pIdx].subPresets.count:
             onSelect?(petals[pIdx], petals[pIdx].subPresets[sIdx])
         case .outside, .hub:
             onCancel?()
@@ -199,7 +315,6 @@ final class WheelCanvasView: NSView {
             let step = 360.0 / CGFloat(n)
             let startOffset = -step / 2.0
 
-            // Vérifie d'abord les sous-pastilles actives
             if activePetalIndex >= 0 && activePetalIndex < n {
                 let subs = petals[activePetalIndex].subPresets
                 let centerDeg = startOffset + (CGFloat(activePetalIndex) + 0.5) * step
@@ -224,7 +339,6 @@ final class WheelCanvasView: NSView {
             return .outside
         }
 
-        // Skins sectoriels
         let hubR = WheelGeometry.hubRadius
         if dist <= hubR { return .hub }
 
@@ -236,7 +350,6 @@ final class WheelCanvasView: NSView {
         let sIn = rOut + (isCont ? 1 : gapRing)
         let sOut = labelLayout == .curved ? WheelGeometry.ring2OuterCurved : WheelGeometry.ring2OuterHorizontal
 
-        // Angle horaire (0° = 12 h)
         let rawClock = WheelGeometry.normalizedDeg(90.0 - atan2(dy, dx) * 180.0 / .pi)
         let n = petals.count
         let step = 360.0 / CGFloat(n)
@@ -264,6 +377,8 @@ final class WheelCanvasView: NSView {
         return .outside
     }
 
+    // MARK: - Rendu CoreGraphics
+
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext, !petals.isEmpty else { return }
         ctx.setAllowsAntialiasing(true)
@@ -283,15 +398,15 @@ final class WheelCanvasView: NSView {
         let n = petals.count
         let step = 360.0 / CGFloat(n)
         let startOffset = -step / 2.0
-        let safeActive = min(max(0, activePetalIndex), n - 1)
+        let activeIdx = (activePetalIndex >= 0 && activePetalIndex < n) ? activePetalIndex : -1
 
         if skin == .orbital {
-            drawOrbital(ctx: ctx, colors: colors, fontTitle: fontTitle, fontSub: fontSub, fontSubRing: fontSubRing, step: step, startOffset: startOffset, activeIdx: safeActive)
+            drawOrbital(ctx: ctx, colors: colors, fontTitle: fontTitle, fontSub: fontSub, step: step, startOffset: startOffset, activeIdx: activeIdx)
         } else {
-            drawSectored(ctx: ctx, colors: colors, fontTitle: fontTitle, fontSub: fontSub, fontSubRing: fontSubRing, step: step, startOffset: startOffset, activeIdx: safeActive)
+            drawSectored(ctx: ctx, colors: colors, fontTitle: fontTitle, fontSub: fontSub, fontSubRing: fontSubRing, step: step, startOffset: startOffset, activeIdx: activeIdx)
         }
 
-        drawHub(ctx: ctx, colors: colors, activeIdx: safeActive, isMono: isMono)
+        drawHub(ctx: ctx, colors: colors, activeIdx: activeIdx, isMono: isMono)
         ctx.restoreGState()
     }
 
@@ -300,7 +415,6 @@ final class WheelCanvasView: NSView {
         colors: WheelColors,
         fontTitle: NSFont,
         fontSub: NSFont,
-        fontSubRing: NSFont,
         step: CGFloat,
         startOffset: CGFloat,
         activeIdx: Int
@@ -309,53 +423,70 @@ final class WheelCanvasView: NSView {
         let nodeR = WheelGeometry.orbitalNodeRadius
         let subOrbitR = WheelGeometry.orbitalSubRingRadius
         let subR = WheelGeometry.orbitalSubNodeRadius
+        let n = petals.count
 
-        // Anneau guide orbital 1 px
+        let hp = hubPose()
+        ctx.saveGState()
+        ctx.setAlpha(hp.alpha)
         ctx.setStrokeColor(colors.stroke.cgColor)
         ctx.setLineWidth(1)
         ctx.strokeEllipse(in: CGRect(x: -orbitR, y: -orbitR, width: orbitR * 2, height: orbitR * 2))
+        ctx.restoreGState()
 
-        // Sous-pastilles orbitales
-        let subs = petals[activeIdx].subPresets
-        if !subs.isEmpty {
-            let centerDeg = startOffset + (CGFloat(activeIdx) + 0.5) * step
-            let subStep: CGFloat = 21.0
-            let startDeg = centerDeg - (CGFloat(subs.count - 1) * subStep) / 2.0
+        // Sous-pastilles uniquement quand un pétale est survolé
+        if activeIdx >= 0 {
+            let subs = petals[activeIdx].subPresets
+            if !subs.isEmpty {
+                let centerDeg = startOffset + (CGFloat(activeIdx) + 0.5) * step
+                let subStep: CGFloat = 21.0
+                let startDeg = centerDeg - (CGFloat(subs.count - 1) * subStep) / 2.0
 
-            let p1 = WheelGeometry.point(center: .zero, radius: orbitR + nodeR, clockDeg: centerDeg)
-            let p2 = WheelGeometry.point(center: .zero, radius: subOrbitR - subR, clockDeg: centerDeg)
-            ctx.setStrokeColor(colors.accent.cgColor)
-            ctx.setLineWidth(1.5)
-            ctx.move(to: p1)
-            ctx.addLine(to: p2)
-            ctx.strokePath()
+                let p1 = WheelGeometry.point(center: .zero, radius: orbitR + nodeR, clockDeg: centerDeg)
+                let p2 = WheelGeometry.point(center: .zero, radius: subOrbitR - subR, clockDeg: centerDeg)
+                ctx.setStrokeColor(colors.accent.cgColor)
+                ctx.setLineWidth(1.5)
+                ctx.move(to: p1)
+                ctx.addLine(to: p2)
+                ctx.strokePath()
 
-            for (j, s) in subs.enumerated() {
-                let deg = startDeg + CGFloat(j) * subStep
-                let c = WheelGeometry.point(center: .zero, radius: subOrbitR, clockDeg: deg)
-                let isSub = j == activeSubIndex
-                let rect = CGRect(x: c.x - subR, y: c.y - subR, width: subR * 2, height: subR * 2)
-                ctx.setFillColor((isSub ? colors.accent : colors.subBg).cgColor)
-                ctx.fillEllipse(in: rect)
-                ctx.setStrokeColor((isSub ? colors.accent : colors.stroke).cgColor)
-                ctx.setLineWidth(1)
-                ctx.strokeEllipse(in: rect)
+                for (j, s) in subs.enumerated() {
+                    let spose = subPetalPose(subIndex: j)
+                    guard spose.alpha > 0.01 else { continue }
+                    let deg = startDeg + CGFloat(j) * subStep
+                    let c = WheelGeometry.point(center: .zero, radius: subOrbitR + spose.radialOffset, clockDeg: deg)
+                    let isSub = j == activeSubIndex
+                    let rect = CGRect(x: c.x - subR, y: c.y - subR, width: subR * 2, height: subR * 2)
 
-                WheelGeometry.drawWrappedHorizontalText(
-                    text: s.label,
-                    center: c,
-                    font: NSFont.systemFont(ofSize: 9.5, weight: .semibold),
-                    color: isSub ? colors.onAccent : colors.text
-                )
+                    ctx.saveGState()
+                    ctx.setAlpha(spose.alpha)
+                    ctx.setFillColor((isSub ? colors.accent : colors.subBg).cgColor)
+                    ctx.fillEllipse(in: rect)
+                    ctx.setStrokeColor((isSub ? colors.accent : colors.stroke).cgColor)
+                    ctx.setLineWidth(1)
+                    ctx.strokeEllipse(in: rect)
+
+                    WheelGeometry.drawWrappedHorizontalText(
+                        text: s.label,
+                        center: c,
+                        font: NSFont.systemFont(ofSize: 9.5, weight: .semibold),
+                        color: isSub ? colors.onAccent : colors.text
+                    )
+                    ctx.restoreGState()
+                }
             }
         }
 
-        // Pastilles principales
         for (i, petal) in petals.enumerated() {
-            let deg = startOffset + (CGFloat(i) + 0.5) * step
-            let c = WheelGeometry.point(center: .zero, radius: orbitR, clockDeg: deg)
+            let pose = petalPose(index: i, count: n)
+            guard pose.alpha > 0.01 else { continue }
+            let deg = startOffset + (CGFloat(i) + 0.5) * step + pose.rotationDeg
+            let c = WheelGeometry.point(center: .zero, radius: orbitR + pose.radialOffset, clockDeg: deg)
             let isAct = i == activeIdx
-            let rect = CGRect(x: c.x - nodeR, y: c.y - nodeR, width: nodeR * 2, height: nodeR * 2)
+            let r = nodeR * pose.scale
+            let rect = CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)
+
+            ctx.saveGState()
+            ctx.setAlpha(pose.alpha)
             ctx.setFillColor((isAct ? colors.accent : colors.petalBg).cgColor)
             ctx.fillEllipse(in: rect)
             ctx.setStrokeColor((isAct ? colors.accent : colors.stroke).cgColor)
@@ -366,6 +497,7 @@ final class WheelCanvasView: NSView {
             let sColor = isAct ? colors.onAccent.withAlphaComponent(0.85) : colors.textMuted
             drawCenteredText(petal.title, at: CGPoint(x: c.x, y: c.y + 6), font: fontTitle, color: tColor)
             drawCenteredText(petal.subtitle, at: CGPoint(x: c.x, y: c.y - 8), font: fontSub, color: sColor)
+            ctx.restoreGState()
         }
     }
 
@@ -391,19 +523,22 @@ final class WheelCanvasView: NSView {
         let rOut = WheelGeometry.ring1Outer
         let sIn = rOut + (isCont ? 1 : gapRing)
         let sOut = labelLayout == .curved ? WheelGeometry.ring2OuterCurved : WheelGeometry.ring2OuterHorizontal
+        let n = petals.count
 
         if isInst {
+            let hp = hubPose()
             ctx.saveGState()
+            ctx.setAlpha(hp.alpha)
             ctx.setStrokeColor(colors.stroke.cgColor)
             ctx.setLineWidth(1)
             ctx.setLineDash(phase: 0, lengths: [2, 6])
-            let rr = sOut + 10
+            let rr = rOut + 12
             ctx.strokeEllipse(in: CGRect(x: -rr, y: -rr, width: rr * 2, height: rr * 2))
             ctx.setLineDash(phase: 0, lengths: [])
             for k in 0..<12 {
                 let deg = CGFloat(k) * 30.0
-                let p1 = WheelGeometry.point(center: .zero, radius: sOut + 6, clockDeg: deg)
-                let p2 = WheelGeometry.point(center: .zero, radius: sOut + 13, clockDeg: deg)
+                let p1 = WheelGeometry.point(center: .zero, radius: rOut + 8, clockDeg: deg)
+                let p2 = WheelGeometry.point(center: .zero, radius: rOut + 15, clockDeg: deg)
                 ctx.move(to: p1)
                 ctx.addLine(to: p2)
             }
@@ -411,12 +546,28 @@ final class WheelCanvasView: NSView {
             ctx.restoreGState()
         }
 
-        // Anneau 1 : pétales principaux
+        // Anneau 1 : pétales principaux (animés individuellement pétale par pétale)
         for (i, petal) in petals.enumerated() {
+            let pose = petalPose(index: i, count: n)
+            guard pose.alpha > 0.01 else { continue }
+
             let a1 = startOffset + CGFloat(i) * step
             let a2 = startOffset + CGFloat(i + 1) * step
             let mid = (a1 + a2) / 2.0
             let isAct = i == activeIdx
+
+            ctx.saveGState()
+            ctx.setAlpha(pose.alpha)
+            if pose.rotationDeg != 0 {
+                ctx.rotate(by: -pose.rotationDeg * .pi / 180.0)
+            }
+            if pose.radialOffset != 0 {
+                let shift = WheelGeometry.point(center: .zero, radius: pose.radialOffset, clockDeg: mid)
+                ctx.translateBy(x: shift.x, y: shift.y)
+            }
+            if pose.scale != 1.0 {
+                ctx.scaleBy(x: pose.scale, y: pose.scale)
+            }
 
             let path = WheelGeometry.exactSectorPath(center: .zero, rIn: rIn, rOut: rOut, a1Deg: a1, a2Deg: a2, gapPx: gapSec, cornerR: cornerR)
             ctx.addPath(path)
@@ -444,37 +595,56 @@ final class WheelCanvasView: NSView {
                 drawCenteredText(petal.title, at: CGPoint(x: c.x, y: c.y + 6), font: fontTitle, color: tColor)
                 drawCenteredText(petal.subtitle, at: CGPoint(x: c.x, y: c.y - 8), font: fontSub, color: sColor)
             }
+            ctx.restoreGState()
         }
 
-        // Anneau 2 : sous-pétales du pétale actif
-        let subs = petals[activeIdx].subPresets
-        if !subs.isEmpty {
-            let sectors = WheelGeometry.subSectorAngles(petalIndex: activeIdx, petalCount: petals.count, subCount: subs.count)
-            for (j, sec) in sectors.enumerated() {
-                let isSub = j == activeSubIndex
-                let path = WheelGeometry.exactSectorPath(center: .zero, rIn: sIn, rOut: sOut, a1Deg: sec.a1, a2Deg: sec.a2, gapPx: gapSec, cornerR: subCornerR)
-                ctx.addPath(path)
-                ctx.setFillColor((isSub ? colors.accent : colors.subBg).cgColor)
-                ctx.fillPath()
+        // Anneau 2 : affiché UNIQUEMENT quand la souris survole un pétale (déploiement en cascade radiale)
+        if activeIdx >= 0 {
+            let subs = petals[activeIdx].subPresets
+            if !subs.isEmpty {
+                let sectors = WheelGeometry.subSectorAngles(petalIndex: activeIdx, petalCount: n, subCount: subs.count)
+                for (j, sec) in sectors.enumerated() {
+                    let spose = subPetalPose(subIndex: j)
+                    guard spose.alpha > 0.01 else { continue }
+                    let isSub = j == activeSubIndex
 
-                ctx.addPath(path)
-                ctx.setStrokeColor((isSub ? colors.accent : colors.stroke).cgColor)
-                ctx.setLineWidth(1)
-                ctx.strokePath()
+                    ctx.saveGState()
+                    ctx.setAlpha(spose.alpha)
+                    if spose.radialOffset != 0 {
+                        let shift = WheelGeometry.point(center: .zero, radius: spose.radialOffset, clockDeg: sec.mid)
+                        ctx.translateBy(x: shift.x, y: shift.y)
+                    }
 
-                let srMid = (sIn + sOut) / 2.0
-                let lblColor = isSub ? colors.onAccent : colors.text
-                if labelLayout == .curved {
-                    WheelGeometry.drawCurvedText(in: ctx, text: subs[j].label, center: .zero, radius: srMid, midDeg: sec.mid, font: fontSubRing, color: lblColor)
-                } else {
-                    let c = WheelGeometry.point(center: .zero, radius: srMid, clockDeg: sec.mid)
-                    WheelGeometry.drawWrappedHorizontalText(text: subs[j].label, center: c, font: fontSubRing, color: lblColor)
+                    let path = WheelGeometry.exactSectorPath(center: .zero, rIn: sIn, rOut: sOut, a1Deg: sec.a1, a2Deg: sec.a2, gapPx: gapSec, cornerR: subCornerR)
+                    ctx.addPath(path)
+                    ctx.setFillColor((isSub ? colors.accent : colors.subBg).cgColor)
+                    ctx.fillPath()
+
+                    ctx.addPath(path)
+                    ctx.setStrokeColor((isSub ? colors.accent : colors.stroke).cgColor)
+                    ctx.setLineWidth(1)
+                    ctx.strokePath()
+
+                    let srMid = (sIn + sOut) / 2.0
+                    let lblColor = isSub ? colors.onAccent : colors.text
+                    if labelLayout == .curved {
+                        WheelGeometry.drawCurvedText(in: ctx, text: subs[j].label, center: .zero, radius: srMid, midDeg: sec.mid, font: fontSubRing, color: lblColor)
+                    } else {
+                        let c = WheelGeometry.point(center: .zero, radius: srMid, clockDeg: sec.mid)
+                        WheelGeometry.drawWrappedHorizontalText(text: subs[j].label, center: c, font: fontSubRing, color: lblColor)
+                    }
+                    ctx.restoreGState()
                 }
             }
         }
     }
 
     private func drawHub(ctx: CGContext, colors: WheelColors, activeIdx: Int, isMono: Bool) {
+        let hp = hubPose()
+        ctx.saveGState()
+        ctx.setAlpha(hp.alpha)
+        ctx.scaleBy(x: hp.scale, y: hp.scale)
+
         let r = skin == .orbital ? 58.0 : WheelGeometry.hubRadius
         let rect = CGRect(x: -r, y: -r, width: r * 2, height: r * 2)
         ctx.setFillColor(colors.hubBg.cgColor)
@@ -483,28 +653,37 @@ final class WheelCanvasView: NSView {
         ctx.setLineWidth(1)
         ctx.strokeEllipse(in: rect)
 
-        let petal = petals[activeIdx]
-        let sub = (activeSubIndex >= 0 && activeSubIndex < petal.subPresets.count) ? petal.subPresets[activeSubIndex] : nil
-        let ratio = sub?.ratioEstimate ?? petal.defaultRatio
-        let estBytes = Int64(Double(sourceBytes) * ratio)
-        let pct = Int(((ratio - 1.0) * 100.0).rounded())
-        let estLabel: String
-        if ratio == 1.0 {
-            estLabel = fileCount > 1 ? L.t("wheel.filesCount", fileCount) : FileTypeDetector.formatBytes(sourceBytes)
-        } else if pct < 0 {
-            estLabel = "~\(FileTypeDetector.formatBytes(estBytes)) (\(pct) %)"
-        } else {
-            estLabel = "~\(FileTypeDetector.formatBytes(estBytes))"
-        }
-
-        let title = sub != nil ? "\(petal.title) · \(sub!.label)" : petal.title
         let fMode = isMono ? NSFont.monospacedSystemFont(ofSize: 9.5, weight: .semibold) : NSFont.systemFont(ofSize: 9.5, weight: .semibold)
         let fTitle = isMono ? NSFont.monospacedSystemFont(ofSize: 13, weight: .bold) : NSFont.systemFont(ofSize: 13, weight: .bold)
         let fEst = isMono ? NSFont.monospacedSystemFont(ofSize: 10, weight: .semibold) : NSFont.systemFont(ofSize: 10, weight: .semibold)
 
         drawCenteredText(mode.shortBadge, at: CGPoint(x: 0, y: 20), font: fMode, color: colors.textMuted)
-        drawCenteredText(title, at: CGPoint(x: 0, y: 0), font: fTitle, color: colors.text)
-        drawCenteredText(estLabel, at: CGPoint(x: 0, y: -20), font: fEst, color: colors.estText)
+
+        if activeIdx >= 0 && activeIdx < petals.count {
+            let petal = petals[activeIdx]
+            let sub = (activeSubIndex >= 0 && activeSubIndex < petal.subPresets.count) ? petal.subPresets[activeSubIndex] : nil
+            let ratio = sub?.ratioEstimate ?? petal.defaultRatio
+            let estBytes = Int64(Double(sourceBytes) * ratio)
+            let pct = Int(((ratio - 1.0) * 100.0).rounded())
+            let estLabel: String
+            if ratio == 1.0 {
+                estLabel = fileCount > 1 ? L.t("wheel.filesCount", fileCount) : FileTypeDetector.formatBytes(sourceBytes)
+            } else if pct < 0 {
+                estLabel = "~\(FileTypeDetector.formatBytes(estBytes)) (\(pct) %)"
+            } else {
+                estLabel = "~\(FileTypeDetector.formatBytes(estBytes))"
+            }
+            let title = sub != nil ? "\(petal.title) · \(sub!.label)" : petal.title
+            drawCenteredText(title, at: CGPoint(x: 0, y: 0), font: fTitle, color: colors.text)
+            drawCenteredText(estLabel, at: CGPoint(x: 0, y: -20), font: fEst, color: colors.estText)
+        } else {
+            // État neutre à l'ouverture : aucun format sélectionné
+            let centerTitle = fileCount > 1 ? L.t("wheel.filesCount", fileCount) : "mRING"
+            drawCenteredText(centerTitle, at: CGPoint(x: 0, y: 0), font: fTitle, color: colors.text)
+            drawCenteredText(FileTypeDetector.formatBytes(sourceBytes), at: CGPoint(x: 0, y: -20), font: fEst, color: colors.textMuted)
+        }
+
+        ctx.restoreGState()
     }
 
     private func drawCenteredText(_ text: String, at point: CGPoint, font: NSFont, color: NSColor) {
@@ -565,7 +744,7 @@ final class WheelOverlayController {
         view.isDark = isDark
         view.sourceBytes = max(1, FileTypeDetector.totalBytes(for: urls))
         view.fileCount = urls.count
-        view.activePetalIndex = 0
+        view.activePetalIndex = -1 // Fermée par défaut : 2e anneau ouvert uniquement au survol
         view.activeSubIndex = -1
         view.onSelect = { [weak self] petal, sub in
             self?.hide()
@@ -582,7 +761,7 @@ final class WheelOverlayController {
         canvas = view
 
         keyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] ev in
-            if ev.keyCode == 53 { // Échap
+            if ev.keyCode == 53 {
                 DispatchQueue.main.async { self?.hide() }
             }
         }
@@ -706,6 +885,7 @@ struct WheelPreviewRepresentable: NSViewRepresentable {
 
     func makeNSView(context: Context) -> WheelCanvasView {
         let view = WheelCanvasView()
+        view.activePetalIndex = activePetalIndex
         view.onHoverChange = { pIdx, _ in
             if activePetalIndex != pIdx {
                 activePetalIndex = pIdx

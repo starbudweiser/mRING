@@ -41,7 +41,7 @@ enum LabelLayout: String, Codable, CaseIterable, Identifiable {
 }
 
 enum WheelAnimation: String, Codable, CaseIterable, Identifiable {
-    case spring, bloom, slide, fade, none
+    case cascade, bloom, wave, iris, none
     var id: String { rawValue }
     var labelKey: String { "anim.\(rawValue)" }
 }
@@ -143,7 +143,7 @@ struct AppSettings: Codable, Equatable {
     var skin: WheelSkin = .petales
     var palette: WheelPalette = .socle
     var labelLayout: LabelLayout = .curved
-    var wheelAnimation: WheelAnimation = .spring
+    var wheelAnimation: WheelAnimation = .cascade
     var activePackID: String = "equilibre"
     var rightClickTrigger: RightClickTrigger = .plainRight
     var excludedBundleIDs: [String] = [
@@ -165,7 +165,7 @@ struct AppSettings: Codable, Equatable {
         skin = (try? c.decode(WheelSkin.self, forKey: .skin)) ?? .petales
         palette = (try? c.decode(WheelPalette.self, forKey: .palette)) ?? .socle
         labelLayout = (try? c.decode(LabelLayout.self, forKey: .labelLayout)) ?? .curved
-        wheelAnimation = (try? c.decode(WheelAnimation.self, forKey: .wheelAnimation)) ?? .spring
+        wheelAnimation = (try? c.decode(WheelAnimation.self, forKey: .wheelAnimation)) ?? .cascade
         activePackID = (try? c.decode(String.self, forKey: .activePackID)) ?? "equilibre"
         rightClickTrigger = (try? c.decode(RightClickTrigger.self, forKey: .rightClickTrigger)) ?? .plainRight
         excludedBundleIDs = (try? c.decode([String].self, forKey: .excludedBundleIDs)) ?? [
