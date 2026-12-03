@@ -478,33 +478,6 @@ struct MainWindowView: View {
                     }
                     .padding(11)
                     .background(cardBackground)
-
-                    // Conversions récentes
-                    VStack(alignment: .leading, spacing: 7) {
-                        HStack {
-                            Text(L.t("history.recent"))
-                                .font(Fonts.ui(12.5, weight: .semibold))
-                                .foregroundColor(colors.text)
-                            Spacer()
-                            Text(L.t("history.today"))
-                                .font(Fonts.ui(11))
-                                .foregroundColor(colors.textMuted)
-                        }
-                        if store.history.isEmpty {
-                            Text(L.t("history.empty"))
-                                .font(Fonts.ui(11.5))
-                                .foregroundColor(colors.textMuted)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.vertical, 6)
-                        } else {
-                            ForEach(store.history.prefix(3)) { rec in
-                                historyRow(rec)
-                            }
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .padding(11)
-                    .background(cardBackground)
                 }
                 }
                 .frame(width: 344)
@@ -1153,20 +1126,25 @@ struct MainWindowView: View {
             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: rec.outputPath)])
         } label: {
             HStack(spacing: 8) {
-                Text("\(rec.sourceName) → \(rec.targetFormat)")
+                Text(rec.sourceName)
                     .font(Fonts.ui(12, weight: .medium))
                     .foregroundColor(colors.text)
                     .lineLimit(1)
-                    .layoutPriority(1)
-                Spacer()
+                    .truncationMode(.middle)
+                Text("→ \(rec.targetFormat)")
+                    .font(Fonts.ui(11.5, weight: .semibold))
+                    .foregroundColor(colors.accentText)
+                    .fixedSize()
+                Spacer(minLength: 6)
                 Text("\(FileTypeDetector.formatBytes(rec.inputBytes)) → \(FileTypeDetector.formatBytes(rec.outputBytes))")
                     .font(.system(size: 11).monospacedDigit())
                     .foregroundColor(colors.textMuted)
-                    .lineLimit(1)
+                    .fixedSize()
                 if pct < 0 {
                     Text("\(pct) %")
                         .font(.system(size: 11, weight: .semibold).monospacedDigit())
                         .foregroundColor(colors.success)
+                        .fixedSize()
                 }
             }
             .padding(.horizontal, 9)
