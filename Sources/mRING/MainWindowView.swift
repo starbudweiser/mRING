@@ -234,10 +234,10 @@ struct MainWindowView: View {
 
     private var rightClickBadge: String {
         switch store.settings.rightClickTrigger {
-        case .plainRight: return "Clic droit"
-        case .shiftRight: return "⇧ + Clic D"
-        case .optRight:   return "⌥ + Clic D"
-        case .ctrlRight:  return "⌃ + Clic D"
+        case .plainRight: return L.t("trig.plainBadge")
+        case .shiftRight: return L.t("trig.shiftBadge")
+        case .optRight:   return L.t("trig.optBadge")
+        case .ctrlRight:  return L.t("trig.ctrlBadge")
         }
     }
 
@@ -541,7 +541,7 @@ struct MainWindowView: View {
                             }
 
                             Spacer(minLength: 4)
-                            Button(isOn ? "✓ Actif" : L.t("btn.choose")) {
+                            Button(isOn ? L.t("p.active") : L.t("btn.choose")) {
                                 store.settings.activePackID = pack.id
                                 previewMode = pack.mode
                                 previewType = pack.mediaKind == .mixed ? .image : pack.mediaKind
