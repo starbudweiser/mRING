@@ -43,8 +43,8 @@ final class WheelCanvasView: NSView {
 
     private var trackingArea: NSTrackingArea?
 
-    // État d'animation chorégraphiée pétale par pétale
-    private var appearStyle: WheelAnimation = .cascade
+    // État d'animation chorégraphiée pétale par pétale (anneau 1 + anneau 2)
+    var appearStyle: WheelAnimation = .cascade
     private var appearStartTime: CFTimeInterval = 0
     private var appearActive: Bool = false
     private var appearTimer: Timer?
@@ -108,16 +108,24 @@ final class WheelCanvasView: NSView {
 
     private func startSubRingAnimation() {
         stopSubRingAnimation()
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || appearStyle == .none {
             subActive = false
             return
         }
         subStartTime = CACurrentMediaTime()
         subActive = true
+        let subDuration: CFTimeInterval
+        switch appearStyle {
+        case .cascade: subDuration = 0.28
+        case .bloom:   subDuration = 0.24
+        case .wave:    subDuration = 0.26
+        case .iris:    subDuration = 0.26
+        case .none:    subDuration = 0.0
+        }
         subTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 120.0, repeats: true) { [weak self] _ in
             guard let self else { return }
             let dt = CACurrentMediaTime() - self.subStartTime
-            if dt >= 0.17 {
+            if dt >= subDuration {
                 self.stopSubRingAnimation()
             }
             self.needsDisplay = true
@@ -213,13 +221,65 @@ final class WheelCanvasView: NSView {
         return (easeOutCubic(raw * 1.4), 0.72 + 0.28 * e)
     }
 
-    private func subPetalPose(subIndex j: Int) -> (alpha: CGFloat, radialOffset: CGFloat) {
-        guard subActive else { return (1, 0) }
+    /// Chorégraphie dédiée du 2e anneau (options de format) : chaque style d'animation a sa propre dynamique.
+    private func subPetalPose(subIndex j: Int, count: Int) -> PetalPose {
+        guard subActive else { return PetalPose(alpha: 1, radialOffset: 0, scale: 1, rotationDeg: 0) }
         let dt = CGFloat(CACurrentMediaTime() - subStartTime)
-        let delay = CGFloat(j) * 0.018
-        let raw = clamp01((dt - delay) / 0.115)
-        let e = easeOutBack(raw, overshoot: 0.75)
-        return (easeOutCubic(raw * 1.35), (1 - e) * -16)
+        let midIdx = CGFloat(max(0, count - 1)) / 2.0
+
+        switch appearStyle {
+        case .cascade:
+            // Déploiement séquentiel bloc par bloc de gauche à droite
+            let delay = CGFloat(j) * 0.036
+            let raw = clamp01((dt - delay) / 0.14)
+            let e = easeOutBack(raw, overshoot: 0.9)
+            return PetalPose(
+                alpha: easeOutCubic(raw * 1.4),
+                radialOffset: (1 - e) * -22,
+                scale: 0.86 + 0.14 * e,
+                rotationDeg: (1 - easeOutCubic(raw)) * -6
+            )
+
+        case .bloom:
+            // Ouverture en éventail depuis l'axe central du pétale parent
+            let raw = clamp01(dt / 0.19)
+            let e = easeOutBack(raw, overshoot: 1.15)
+            let fanOffset = (CGFloat(j) - midIdx) * -10.0 * (1 - easeOutCubic(raw))
+            return PetalPose(
+                alpha: easeOutCubic(raw * 1.35),
+                radialOffset: (1 - e) * -28,
+                scale: 0.78 + 0.22 * e,
+                rotationDeg: fanOffset
+            )
+
+        case .wave:
+            // Onde symétrique depuis le sous-pétale central vers les extrémités
+            let dist = abs(CGFloat(j) - midIdx)
+            let delay = dist * 0.042
+            let raw = clamp01((dt - delay) / 0.15)
+            let e = easeOutBack(raw, overshoot: 1.05)
+            return PetalPose(
+                alpha: easeOutCubic(raw * 1.35),
+                radialOffset: (1 - e) * -26,
+                scale: 0.84 + 0.16 * e,
+                rotationDeg: 0
+            )
+
+        case .iris:
+            // Ouverture en lamelles d'objectif : rotation tangentielle + glissement radial
+            let delay = CGFloat(j) * 0.022
+            let raw = clamp01((dt - delay) / 0.16)
+            let e = easeOutCubic(raw)
+            return PetalPose(
+                alpha: easeOutCubic(raw * 1.3),
+                radialOffset: (1 - e) * -18,
+                scale: 0.90 + 0.10 * e,
+                rotationDeg: (1 - e) * 16
+            )
+
+        case .none:
+            return PetalPose(alpha: 1, radialOffset: 0, scale: 1, rotationDeg: 0)
+        }
     }
 
     // MARK: - Souris & survol
@@ -450,12 +510,13 @@ final class WheelCanvasView: NSView {
                 ctx.strokePath()
 
                 for (j, s) in subs.enumerated() {
-                    let spose = subPetalPose(subIndex: j)
+                    let spose = subPetalPose(subIndex: j, count: subs.count)
                     guard spose.alpha > 0.01 else { continue }
-                    let deg = startDeg + CGFloat(j) * subStep
+                    let deg = startDeg + CGFloat(j) * subStep + spose.rotationDeg
                     let c = WheelGeometry.point(center: .zero, radius: subOrbitR + spose.radialOffset, clockDeg: deg)
                     let isSub = j == activeSubIndex
-                    let rect = CGRect(x: c.x - subR, y: c.y - subR, width: subR * 2, height: subR * 2)
+                    let sr = subR * spose.scale
+                    let rect = CGRect(x: c.x - sr, y: c.y - sr, width: sr * 2, height: sr * 2)
 
                     ctx.saveGState()
                     ctx.setAlpha(spose.alpha)
@@ -592,27 +653,34 @@ final class WheelCanvasView: NSView {
                 WheelGeometry.drawCurvedText(in: ctx, text: petal.subtitle, center: .zero, radius: rSub, midDeg: mid, font: fontSub, color: sColor)
             } else {
                 let c = WheelGeometry.point(center: .zero, radius: rMid, clockDeg: mid)
-                drawCenteredText(petal.title, at: CGPoint(x: c.x, y: c.y + 6), font: fontTitle, color: tColor)
-                drawCenteredText(petal.subtitle, at: CGPoint(x: c.x, y: c.y - 8), font: fontSub, color: sColor)
+                let chordMax = max(44, min(68, 2.0 * rMid * sin((step * .pi / 180.0) / 2.0) - 10))
+                drawCenteredText(petal.title, at: CGPoint(x: c.x, y: c.y + 6), font: fontTitle, color: tColor, maxWidth: chordMax)
+                drawCenteredText(petal.subtitle, at: CGPoint(x: c.x, y: c.y - 8), font: fontSub, color: sColor, maxWidth: chordMax)
             }
             ctx.restoreGState()
         }
 
-        // Anneau 2 : affiché UNIQUEMENT quand la souris survole un pétale (déploiement en cascade radiale)
+        // Anneau 2 : affiché UNIQUEMENT quand la souris survole un pétale (5 chorégraphies distinctes)
         if activeIdx >= 0 {
             let subs = petals[activeIdx].subPresets
             if !subs.isEmpty {
                 let sectors = WheelGeometry.subSectorAngles(petalIndex: activeIdx, petalCount: n, subCount: subs.count)
                 for (j, sec) in sectors.enumerated() {
-                    let spose = subPetalPose(subIndex: j)
+                    let spose = subPetalPose(subIndex: j, count: subs.count)
                     guard spose.alpha > 0.01 else { continue }
                     let isSub = j == activeSubIndex
 
                     ctx.saveGState()
                     ctx.setAlpha(spose.alpha)
+                    if spose.rotationDeg != 0 {
+                        ctx.rotate(by: -spose.rotationDeg * .pi / 180.0)
+                    }
                     if spose.radialOffset != 0 {
                         let shift = WheelGeometry.point(center: .zero, radius: spose.radialOffset, clockDeg: sec.mid)
                         ctx.translateBy(x: shift.x, y: shift.y)
+                    }
+                    if spose.scale != 1.0 {
+                        ctx.scaleBy(x: spose.scale, y: spose.scale)
                     }
 
                     let path = WheelGeometry.exactSectorPath(center: .zero, rIn: sIn, rOut: sOut, a1Deg: sec.a1, a2Deg: sec.a2, gapPx: gapSec, cornerR: subCornerR)
@@ -674,8 +742,8 @@ final class WheelCanvasView: NSView {
                 estLabel = "~\(FileTypeDetector.formatBytes(estBytes))"
             }
             let title = sub != nil ? "\(petal.title) · \(sub!.label)" : petal.title
-            drawCenteredText(title, at: CGPoint(x: 0, y: 0), font: fTitle, color: colors.text)
-            drawCenteredText(estLabel, at: CGPoint(x: 0, y: -20), font: fEst, color: colors.estText)
+            drawCenteredText(title, at: CGPoint(x: 0, y: 0), font: fTitle, color: colors.text, maxWidth: 96)
+            drawCenteredText(estLabel, at: CGPoint(x: 0, y: -20), font: fEst, color: colors.estText, maxWidth: 94)
         } else {
             // État neutre à l'ouverture : aucun format sélectionné
             let centerTitle = fileCount > 1 ? L.t("wheel.filesCount", fileCount) : "mRING"
@@ -686,10 +754,18 @@ final class WheelCanvasView: NSView {
         ctx.restoreGState()
     }
 
-    private func drawCenteredText(_ text: String, at point: CGPoint, font: NSFont, color: NSColor) {
-        let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
+    private func drawCenteredText(_ text: String, at point: CGPoint, font: NSFont, color: NSColor, maxWidth: CGFloat? = nil) {
+        var usedFont = font
+        var attrs: [NSAttributedString.Key: Any] = [.font: usedFont, .foregroundColor: color]
         let ns = text as NSString
-        let sz = ns.size(withAttributes: attrs)
+        var sz = ns.size(withAttributes: attrs)
+        if let limit = maxWidth, sz.width > limit, limit > 12 {
+            let ratio = limit / sz.width
+            let fittedSize = max(8.0, floor(font.pointSize * ratio * 2.0) / 2.0)
+            usedFont = NSFont(descriptor: font.fontDescriptor, size: fittedSize) ?? NSFont.systemFont(ofSize: fittedSize, weight: .semibold)
+            attrs = [.font: usedFont, .foregroundColor: color]
+            sz = ns.size(withAttributes: attrs)
+        }
         ns.draw(at: CGPoint(x: point.x - sz.width / 2.0, y: point.y - sz.height / 2.0), withAttributes: attrs)
     }
 }
@@ -742,6 +818,7 @@ final class WheelOverlayController {
         view.skin = settings.skin
         view.palette = settings.palette
         view.labelLayout = settings.labelLayout
+        view.appearStyle = settings.wheelAnimation
         view.isDark = isDark
         view.sourceBytes = max(1, FileTypeDetector.totalBytes(for: urls))
         view.fileCount = urls.count
@@ -922,6 +999,7 @@ struct WheelPreviewRepresentable: NSViewRepresentable {
         nsView.skin = skin
         nsView.palette = palette
         nsView.labelLayout = labelLayout
+        nsView.appearStyle = wheelAnimation
         nsView.isDark = isDark
         nsView.sourceBytes = sourceBytes
         nsView.activePetalIndex = activePetalIndex
