@@ -5,6 +5,7 @@ import SwiftUI
 
 extension Notification.Name {
     static let mringPresenceChanged = Notification.Name("fr.stephan.mring.presenceChanged")
+    static let mringOpenSettings = Notification.Name("fr.stephan.mring.openSettings")
 }
 
 enum AppPaths {

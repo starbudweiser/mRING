@@ -69,6 +69,9 @@ struct MainWindowView: View {
             previewMode = activePack.mode
             previewType = activePack.mediaKind
         }
+        .onReceive(NotificationCenter.default.publisher(for: .mringOpenSettings)) { _ in
+            selectedTab = .settings
+        }
     }
 
     // MARK: - Top Bar (52 px, alignée sur l'axe des boutons de fenêtre, départ à 104 px)

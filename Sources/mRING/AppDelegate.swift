@@ -156,7 +156,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func statusItemClicked(_ sender: NSStatusBarButton) {
         let menu = NSMenu()
         menu.addItem(withTitle: L.t("menu.open"), action: #selector(openFromMenu), keyEquivalent: "")
-        menu.addItem(withTitle: L.t("menu.testWheel"), action: #selector(testWheelFromMenu), keyEquivalent: "")
+        if case .available(let ver) = Updater.shared.state {
+            menu.addItem(withTitle: L.t("menu.installUpdate", ver), action: #selector(checkUpdatesFromMenu), keyEquivalent: "")
+        } else {
+            menu.addItem(withTitle: L.t("menu.checkUpdate"), action: #selector(checkUpdatesFromMenu), keyEquivalent: "")
+        }
         menu.addItem(.separator())
         let paused = AppStore.shared.settings.isPaused
         menu.addItem(withTitle: paused ? L.t("menu.resume") : L.t("menu.pause"), action: #selector(togglePause), keyEquivalent: "")
@@ -170,7 +174,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openFromMenu() { showMainWindow() }
-    @objc private func testWheelFromMenu() { AppStore.shared.presentTestWheel() }
+    @objc private func checkUpdatesFromMenu() {
+        if case .available = Updater.shared.state {
+            Task { await Updater.shared.install() }
+        } else {
+            showMainWindow()
+            NotificationCenter.default.post(name: .mringOpenSettings, object: nil)
+            Task { await Updater.shared.check() }
+        }
+    }
     @objc private func togglePause() { AppStore.shared.settings.isPaused.toggle() }
     @objc private func openAbout() { AboutWindow.show(isDark: AppStore.shared.isDarkResolved) }
     @objc private func quitApp() { NSApp.terminate(nil) }
