@@ -37,6 +37,7 @@ struct MainWindowView: View {
     @State private var previewMode: WheelMode = .convert
     @State private var previewType: MediaKind = .raw
     @State private var activePetalIndex: Int = 0
+    @State private var animPreviewTrigger: Int = 0
     @State private var runningApps: [RunningAppInfo] = []
 
     struct RunningAppInfo: Identifiable, Hashable {
@@ -333,6 +334,10 @@ struct MainWindowView: View {
                         controlChipRow(label: L.t("ctrl.labels"), items: LabelLayout.allCases, selected: store.settings.labelLayout, title: { L.t($0.labelKey) }) {
                             store.settings.labelLayout = $0
                         }
+                        controlChipRow(label: L.t("ctrl.anim"), items: WheelAnimation.allCases, selected: store.settings.wheelAnimation, title: { L.t($0.labelKey) }) { anim in
+                            store.settings.wheelAnimation = anim
+                            animPreviewTrigger += 1
+                        }
                     }
 
                     let currentPetals = BuiltinPacks.petals(for: previewType, mode: previewMode, preferredPackID: store.settings.activePackID)
@@ -342,6 +347,8 @@ struct MainWindowView: View {
                         skin: store.settings.skin,
                         palette: store.settings.palette,
                         labelLayout: store.settings.labelLayout,
+                        wheelAnimation: store.settings.wheelAnimation,
+                        animationTrigger: animPreviewTrigger,
                         isDark: store.isDarkResolved,
                         sourceBytes: previewType == .raw ? 62_000_000 : (previewType == .video ? 284_000_000 : 4_800_000),
                         activePetalIndex: $activePetalIndex

@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 import SwiftUI
 
 enum WheelHit: Equatable {
@@ -29,6 +30,95 @@ final class WheelCanvasView: NSView {
     private var trackingArea: NSTrackingArea?
 
     override var isFlipped: Bool { false }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        wantsLayer = true
+    }
+
+    /// Joue une animation d'apparition CoreAnimation (GPU, 120 ips, respecte « Réduire les animations »).
+    func playAppearAnimation(_ style: WheelAnimation) {
+        wantsLayer = true
+        guard let layer else { return }
+        layer.removeAllAnimations()
+
+        let effective: WheelAnimation = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            ? (style == .none ? .none : .fade)
+            : style
+
+        guard effective != .none else {
+            layer.opacity = 1
+            layer.transform = CATransform3DIdentity
+            return
+        }
+
+        let cx = bounds.midX
+        let cy = bounds.midY
+
+        func centeredTransform(scale: CGFloat = 1.0, angleRad: CGFloat = 0.0, dy: CGFloat = 0.0) -> CATransform3D {
+            var t = CATransform3DIdentity
+            t = CATransform3DTranslate(t, cx, cy + dy, 0)
+            if angleRad != 0 { t = CATransform3DRotate(t, angleRad, 0, 0, 1) }
+            if scale != 1 { t = CATransform3DScale(t, scale, scale, 1) }
+            t = CATransform3DTranslate(t, -cx, -cy, 0)
+            return t
+        }
+
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0.0
+        fade.toValue = 1.0
+        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+
+        switch effective {
+        case .fade:
+            fade.duration = 0.13
+            layer.add(fade, forKey: "mring.fade")
+
+        case .spring:
+            fade.duration = 0.12
+            let spring = CASpringAnimation(keyPath: "transform")
+            spring.fromValue = NSValue(caTransform3D: centeredTransform(scale: 0.86))
+            spring.toValue = NSValue(caTransform3D: CATransform3DIdentity)
+            spring.stiffness = 440
+            spring.damping = 28
+            spring.mass = 0.9
+            spring.duration = spring.settlingDuration
+            layer.add(fade, forKey: "mring.fade")
+            layer.add(spring, forKey: "mring.transform")
+
+        case .bloom:
+            fade.duration = 0.14
+            let spring = CASpringAnimation(keyPath: "transform")
+            spring.fromValue = NSValue(caTransform3D: centeredTransform(scale: 0.78, angleRad: -0.24))
+            spring.toValue = NSValue(caTransform3D: CATransform3DIdentity)
+            spring.stiffness = 380
+            spring.damping = 26
+            spring.mass = 0.95
+            spring.duration = spring.settlingDuration
+            layer.add(fade, forKey: "mring.fade")
+            layer.add(spring, forKey: "mring.transform")
+
+        case .slide:
+            fade.duration = 0.15
+            let slide = CABasicAnimation(keyPath: "transform")
+            slide.fromValue = NSValue(caTransform3D: centeredTransform(scale: 0.95, dy: -12))
+            slide.toValue = NSValue(caTransform3D: CATransform3DIdentity)
+            slide.duration = 0.17
+            slide.timingFunction = CAMediaTimingFunction(controlPoints: 0.16, 1.0, 0.3, 1.0)
+            layer.add(fade, forKey: "mring.fade")
+            layer.add(slide, forKey: "mring.transform")
+
+        case .none:
+            break
+        }
+        layer.opacity = 1
+        layer.transform = CATransform3DIdentity
+    }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -487,6 +577,7 @@ final class WheelOverlayController {
 
         p.contentView = view
         p.orderFrontRegardless()
+        view.playAppearAnimation(settings.wheelAnimation)
         panel = p
         canvas = view
 
@@ -601,9 +692,17 @@ struct WheelPreviewRepresentable: NSViewRepresentable {
     let skin: WheelSkin
     let palette: WheelPalette
     let labelLayout: LabelLayout
+    let wheelAnimation: WheelAnimation
+    let animationTrigger: Int
     let isDark: Bool
     let sourceBytes: Int64
     @Binding var activePetalIndex: Int
+
+    final class Coordinator {
+        var lastTrigger: Int = 0
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> WheelCanvasView {
         let view = WheelCanvasView()
@@ -624,5 +723,9 @@ struct WheelPreviewRepresentable: NSViewRepresentable {
         nsView.isDark = isDark
         nsView.sourceBytes = sourceBytes
         nsView.activePetalIndex = activePetalIndex
+        if context.coordinator.lastTrigger != animationTrigger {
+            context.coordinator.lastTrigger = animationTrigger
+            nsView.playAppearAnimation(wheelAnimation)
+        }
     }
 }
