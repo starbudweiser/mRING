@@ -48,11 +48,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let store = AppStore.shared
-        NSApp.setActivationPolicy(store.settings.showInDock ? .regular : .accessory)
         NSApp.servicesProvider = self
-
-        setupStatusItem()
         setupMainWindow()
+        applyPresence(store.settings.presenceMode)
+
+        NotificationCenter.default.addObserver(forName: .mringPresenceChanged, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.applyPresence(AppStore.shared.settings.presenceMode)
+            }
+        }
+        DistributedNotificationCenter.default().addObserver(
+            forName: NSNotification.Name("fr.stephan.toolkit.presence"),
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let info = note.userInfo,
+                  (info["appid"] as? String)?.lowercased() == "mring",
+                  let visible = info["visible"] as? Bool else { return }
+            Task { @MainActor [weak self] in
+                AppStore.shared.settings.presenceMode = visible ? .both : .dockOnly
+                self?.applyPresence(AppStore.shared.settings.presenceMode)
+            }
+        }
 
         if !isSilentLaunch {
             showMainWindow()
@@ -82,6 +99,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let kind = FileTypeDetector.convertibleKind(for: urls) ?? .mixed
         let mode: WheelMode = (kind == .mixed) ? .actions : .convert
         AppStore.shared.presentWheel(for: urls, mediaKind: kind, mode: mode, at: NSEvent.mouseLocation)
+    }
+
+    // MARK: - Présence (Barre de menus / Dock / Les deux)
+
+    func applyPresence(_ mode: PresenceMode) {
+        let wasVisible = mainWindow?.isVisible == true
+        let showDock = (mode == .dockOnly || mode == .both)
+        let showMenuBar = (mode == .menuBarOnly || mode == .both)
+
+        NSApp.setActivationPolicy(showDock ? .regular : .accessory)
+
+        if showMenuBar {
+            if statusItem == nil { setupStatusItem() }
+        } else if let existing = statusItem {
+            NSStatusBar.system.removeStatusItem(existing)
+            statusItem = nil
+        }
+
+        if wasVisible {
+            mainWindow?.orderFrontRegardless()
+        }
     }
 
     // MARK: - Barre de menus

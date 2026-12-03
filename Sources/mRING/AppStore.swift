@@ -3,6 +3,10 @@ import Combine
 import Foundation
 import SwiftUI
 
+extension Notification.Name {
+    static let mringPresenceChanged = Notification.Name("fr.stephan.mring.presenceChanged")
+}
+
 enum AppPaths {
     static var isDev: Bool {
         Bundle.main.bundleIdentifier?.hasSuffix(".dev") == true ||
@@ -29,6 +33,9 @@ final class AppStore: ObservableObject {
         didSet {
             saveSettings()
             watchedManager.sync(folders: settings.watchedFolders)
+            if oldValue.presenceMode != settings.presenceMode {
+                NotificationCenter.default.post(name: .mringPresenceChanged, object: nil)
+            }
         }
     }
     @Published var history: [ConversionRecord] = []

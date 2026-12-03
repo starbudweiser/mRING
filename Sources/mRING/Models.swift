@@ -46,6 +46,12 @@ enum RightClickTrigger: String, Codable, CaseIterable, Identifiable {
     var labelKey: String { "settings.triggerMode.\(rawValue)" }
 }
 
+enum PresenceMode: String, Codable, CaseIterable, Identifiable {
+    case menuBarOnly, dockOnly, both
+    var id: String { rawValue }
+    var labelKey: String { "settings.presence.\(rawValue)" }
+}
+
 enum ActionOperation: String, Codable, Equatable {
     // Images & RAW
     case imageJPG, imagePNG, imageWEBP, imageAVIF, imageHEIC, imageTIFF16, imagePDF, imageICO
@@ -139,9 +145,29 @@ struct AppSettings: Codable, Equatable {
         "org.blenderfoundation.blender"
     ]
     var watchedFolders: [WatchedFolder] = []
-    var showInDock: Bool = true
+    var presenceMode: PresenceMode = .both
     var isPaused: Bool = false
     var autoUpdate: Bool = true
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        themeMode = (try? c.decode(AppThemeMode.self, forKey: .themeMode)) ?? .dark
+        cornerRadius = (try? c.decode(Double.self, forKey: .cornerRadius)) ?? 14
+        skin = (try? c.decode(WheelSkin.self, forKey: .skin)) ?? .petales
+        palette = (try? c.decode(WheelPalette.self, forKey: .palette)) ?? .socle
+        labelLayout = (try? c.decode(LabelLayout.self, forKey: .labelLayout)) ?? .curved
+        activePackID = (try? c.decode(String.self, forKey: .activePackID)) ?? "equilibre"
+        rightClickTrigger = (try? c.decode(RightClickTrigger.self, forKey: .rightClickTrigger)) ?? .plainRight
+        excludedBundleIDs = (try? c.decode([String].self, forKey: .excludedBundleIDs)) ?? [
+            "com.adobe.AfterEffects", "com.adobe.Photoshop", "org.blenderfoundation.blender"
+        ]
+        watchedFolders = (try? c.decode([WatchedFolder].self, forKey: .watchedFolders)) ?? []
+        presenceMode = (try? c.decode(PresenceMode.self, forKey: .presenceMode)) ?? .both
+        isPaused = (try? c.decode(Bool.self, forKey: .isPaused)) ?? false
+        autoUpdate = (try? c.decode(Bool.self, forKey: .autoUpdate)) ?? true
+    }
 }
 
 enum BuiltinPacks {

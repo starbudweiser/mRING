@@ -31,6 +31,7 @@ enum NavTab: String, CaseIterable, Identifiable {
 struct MainWindowView: View {
     @ObservedObject var store: AppStore
     @ObservedObject var updater = Updater.shared
+    @ObservedObject var serviceManager = SystemServiceManager.shared
 
     @State private var selectedTab: NavTab = .wheel
     @State private var previewMode: WheelMode = .convert
@@ -749,10 +750,59 @@ struct MainWindowView: View {
                         .frame(width: 240)
                     }
 
-                    Toggle(L.t("settings.showDock"), isOn: $store.settings.showInDock)
-                        .font(.system(size: 13))
-                        .foregroundColor(colors.text)
-                        .tint(colors.accent)
+                    HStack {
+                        Text(L.t("settings.presence"))
+                            .font(.system(size: 13))
+                            .foregroundColor(colors.text)
+                        Spacer()
+                        segmentedRow(
+                            items: PresenceMode.allCases,
+                            selected: store.settings.presenceMode,
+                            title: { L.t($0.labelKey) },
+                            accentActive: true
+                        ) {
+                            store.settings.presenceMode = $0
+                        }
+                    }
+                }
+                .padding(14)
+                .background(cardBackground)
+
+                // Service système (ouverture de session + service Finder)
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text(L.t("settings.systemService"))
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundColor(colors.textMuted)
+                        Spacer()
+                        Text(serviceManager.isEnabled ? L.t("settings.serviceActive") : L.t("settings.serviceInactive"))
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(serviceManager.isEnabled ? colors.success : colors.textMuted)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill((serviceManager.isEnabled ? colors.success : colors.control).opacity(0.22)))
+                    }
+
+                    Toggle(L.t("settings.loginService"), isOn: Binding(
+                        get: { serviceManager.isEnabled },
+                        set: { serviceManager.setEnabled($0) }
+                    ))
+                    .font(.system(size: 13))
+                    .foregroundColor(colors.text)
+                    .tint(colors.accent)
+
+                    HStack {
+                        if !serviceManager.statusDetail.isEmpty {
+                            Text(serviceManager.statusDetail)
+                                .font(.system(size: 11.5, design: .monospaced))
+                                .foregroundColor(colors.textMuted)
+                        }
+                        Spacer()
+                        Button(L.t("settings.refreshFinderService")) {
+                            serviceManager.refreshFinderServices()
+                        }
+                        .buttonStyle(FlatPillButtonStyle(colors: colors, primary: false, radius: max(4, r * 0.55)))
+                    }
                 }
                 .padding(14)
                 .background(cardBackground)
