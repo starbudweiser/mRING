@@ -208,7 +208,7 @@ struct MainWindowView: View {
             )
         }
         .padding(10)
-        .frame(width: 244)
+        .frame(width: 256)
         .frame(maxHeight: .infinity)
         .background(
             RoundedRectangle(cornerRadius: r, style: .continuous)
@@ -476,7 +476,7 @@ struct MainWindowView: View {
                     .frame(maxHeight: .infinity)
                     .background(cardBackground)
                 }
-                .frame(width: 340)
+                .frame(width: 326)
             }
         }
     }
@@ -917,30 +917,29 @@ struct MainWindowView: View {
     ) -> some View {
         HStack(spacing: 6) {
             Text(label.uppercased())
-                .font(.system(size: 10.5, weight: .semibold))
+                .font(.system(size: 10, weight: .semibold))
                 .foregroundColor(colors.textMuted)
-                .frame(width: 52, alignment: .leading)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 5) {
-                    ForEach(items, id: \.self) { item in
-                        let isOn = item == selected
-                        Button {
-                            onPick(item)
-                        } label: {
-                            Text(title(item))
-                                .font(.system(size: 11.5, weight: isOn ? .semibold : .medium))
-                                .foregroundColor(isOn ? colors.onAccent : colors.textMuted)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 4)
-                                .background(
-                                    Capsule()
-                                        .fill(isOn ? colors.accent : colors.surfaceRaised)
-                                        .overlay(Capsule().strokeBorder(isOn ? .clear : colors.border, lineWidth: 0.5))
-                                )
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
+                .frame(width: 44, alignment: .leading)
+            HStack(spacing: 4) {
+                ForEach(items, id: \.self) { item in
+                    let isOn = item == selected
+                    Button {
+                        onPick(item)
+                    } label: {
+                        Text(title(item))
+                            .font(.system(size: 11, weight: isOn ? .semibold : .medium))
+                            .foregroundColor(isOn ? colors.onAccent : colors.textMuted)
+                            .lineLimit(1)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(
+                                Capsule()
+                                    .fill(isOn ? colors.accent : colors.surfaceRaised)
+                                    .overlay(Capsule().strokeBorder(isOn ? .clear : colors.border, lineWidth: 0.5))
+                            )
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                 }
             }
         }

@@ -11,6 +11,8 @@ mRING is a native Swift radial file converter for macOS inspired by ROSACE (Arte
 - **Disclaimer**: Provided as-is, without warranty.
 - Accessible inside the app via **About mRING** in the menu bar.
 
+![mRING radial file converter in dark mode](docs/screenshot.png)
+
 ## Fonctionnalités
 
 - Détection instantanée du type de média (Images, RAW, Vidéos, Audio) sur un fichier ou un lot homogène ; repli automatique sur le menu contextuel macOS classique pour tout autre fichier.

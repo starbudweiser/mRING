@@ -38,6 +38,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let args = ProcessInfo.processInfo.arguments
+        if let capIdx = args.firstIndex(of: "--capture"), capIdx + 1 < args.count {
+            let outPath = args[capIdx + 1]
+            let isLight = args.contains("light") || args.contains("clair")
+            renderOffscreenCapture(to: outPath, isLight: isLight)
+            NSApp.terminate(nil)
+            return
+        }
+
         let store = AppStore.shared
         NSApp.setActivationPolicy(store.settings.showInDock ? .regular : .accessory)
         NSApp.servicesProvider = self
@@ -160,5 +169,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         w.socleCenter()
         w.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// Rendu offscreen silencieux (sans voler le focus ni afficher de fenêtre) pour les captures mHUB sombre / clair.
+    private func renderOffscreenCapture(to path: String, isLight: Bool) {
+        NSApp.setActivationPolicy(.prohibited)
+        let store = AppStore.shared
+        store.settings.themeMode = isLight ? .light : .dark
+        store.accessibilityGranted = true
+
+        let size = NSSize(width: 1120, height: 700)
+        let hosting = NSHostingView(rootView: MainWindowView(store: store))
+        hosting.frame = NSRect(origin: .zero, size: size)
+        hosting.appearance = NSAppearance(named: isLight ? .aqua : .darkAqua)
+        hosting.wantsLayer = true
+
+        let win = NSWindow(
+            contentRect: NSRect(origin: NSPoint(x: -10000, y: -10000), size: size),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        win.appearance = NSAppearance(named: isLight ? .aqua : .darkAqua)
+        win.backgroundColor = SocleColors(isDark: !isLight).bgNS
+        win.contentView = hosting
+        hosting.layoutSubtreeIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        hosting.layoutSubtreeIfNeeded()
+
+        guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else { return }
+        hosting.cacheDisplay(in: hosting.bounds, to: rep)
+        if let data = rep.representation(using: .png, properties: [:]) {
+            try? data.write(to: URL(fileURLWithPath: path))
+        }
     }
 }
