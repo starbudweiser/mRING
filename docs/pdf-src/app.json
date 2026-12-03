@@ -1,0 +1,15 @@
+{
+  "nom": "mRING",
+  "lettre": 0,
+  "accent": "#ff6b35",
+  "version": "1.0.0",
+  "date": ["3 décembre 2026", "December 3, 2026"],
+  "collection": "DESKTOP MAC TOOLKIT",
+  "auteurs": "Starbudweiser & Gemini (Google)",
+  "licence": "MIT",
+  "depot": "github.com/starbudweiser/mRING",
+  "icone": "../../assets/AppIcon-1024.png",
+  "img": "../img",
+  "sortie": "..",
+  "documents": ["presentation", "guide"]
+}

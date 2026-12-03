@@ -21,8 +21,9 @@ mRING is a native Swift radial file converter for macOS inspired by ROSACE (Arte
 
 ## Documentation
 
-- [docs/mRING-maquettage-FR-EN.pdf](docs/mRING-maquettage-FR-EN.pdf)
-- [docs/mRING-developpement-FR-EN.pdf](docs/mRING-developpement-FR-EN.pdf)
+- [docs/mRING-presentation-FR-EN.pdf](docs/mRING-presentation-FR-EN.pdf)
+- [docs/mRING-guide-FR-EN.pdf](docs/mRING-guide-FR-EN.pdf)
+- [docs/DESCRIPTION.md](docs/DESCRIPTION.md)
 
 ## Support / Soutenir
 

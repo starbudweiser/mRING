@@ -1,0 +1,123 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>mRING · Guide d'utilisation / User Guide</title><style>
+@page { size: 297mm 210mm; margin: 0; }
+* { box-sizing: border-box; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { margin: 0; background: #fff; color: #26231e; font: 11.6pt/1.55 -apple-system, "SF Pro Text", "Helvetica Neue", Helvetica, sans-serif; }
+:root { --paper: #f6f2ea; --ink: #26231e; --ink2: #4f493f; --line: #ddd5c8; --accent: #ff6b35; --dark: #131316; --card: #fffdf9; }
+.serif { font-family: "Iowan Old Style", "Palatino", "Hoefler Text", Georgia, serif; }
+.m { color: var(--accent); }
+.nm { text-transform: none; white-space: nowrap; }
+.side { display: flex; gap: 6mm; align-items: flex-start; }
+.side > .shot { flex: none; }
+.ident { display: flex; gap: 5mm; align-items: center; margin: 0 0 10px; }
+.ident img { width: 16mm; height: 16mm; }
+.page { position: relative; width: 297mm; height: 210mm; overflow: hidden; page-break-after: always; break-after: page; background: var(--paper); padding: 16mm 15mm 14mm 15mm; }
+.page:last-child { page-break-after: auto; break-after: auto; }
+.rh { position: absolute; left: 15mm; right: 15mm; top: 7mm; display: flex; justify-content: space-between; font-size: 7.8pt; letter-spacing: .14em; text-transform: uppercase; color: var(--ink2); }
+.rf { position: absolute; left: 15mm; right: 15mm; bottom: 6mm; display: flex; justify-content: space-between; font-size: 7.8pt; color: var(--ink2); }
+.rf b { color: var(--ink); }
+.bi { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12mm; position: relative; }
+.bi::after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 0; border-left: .5pt solid var(--line); }
+.bi > .col { min-width: 0; }
+.tag { display: inline-block; font-size: 7.4pt; letter-spacing: .16em; text-transform: uppercase; color: var(--ink2); margin-bottom: 3px; }
+.kick { font-size: 8.4pt; letter-spacing: .2em; text-transform: uppercase; color: var(--accent); font-weight: 700; margin-bottom: 4px; }
+h1, h2, h3, h4 { font-family: "Iowan Old Style", "Palatino", Georgia, serif; font-weight: 600; line-height: 1.12; margin: 0; letter-spacing: -.005em; }
+h2 { font-size: 25pt; margin-bottom: 8px; }
+h3 { font-size: 15.5pt; margin: 12px 0 5px; }
+h4 { font-size: 12pt; margin: 9px 0 3px; font-family: -apple-system, "SF Pro Text", Helvetica, sans-serif; font-weight: 700; }
+p { margin: 0 0 8px; }
+.lead { font-family: "Iowan Old Style", Palatino, Georgia, serif; font-size: 14.5pt; line-height: 1.45; color: #2e2a23; }
+.drop::first-letter { float: left; font-family: "Iowan Old Style", Palatino, Georgia, serif; font-size: 40pt; line-height: .82; padding: 3px 6px 0 0; color: var(--accent); font-weight: 600; }
+ul, ol { margin: 0 0 6px; padding-left: 15px; }
+li { margin: 1.5px 0; }
+code, .mono { font-family: "SF Mono", Menlo, monospace; font-size: 9.6pt; }
+code { background: #ece6da; border-radius: 3px; padding: 0 3px; }
+kbd { font-family: "SF Mono", Menlo, monospace; font-size: 9pt; background: #fff; border: .6pt solid #cfc6b6; border-bottom-width: 1.2pt; border-radius: 3px; padding: 0 4px; }
+pre { background: #1b1b1e; color: #e8e6e3; border-radius: 7px; padding: 8px 10px; font: 9pt/1.45 "SF Mono", Menlo, monospace; white-space: pre-wrap; margin: 4px 0 8px; }
+table { width: 100%; border-collapse: collapse; font-size: 10.4pt; margin: 4px 0 8px; }
+th { text-align: left; font-weight: 700; font-size: 8pt; letter-spacing: .1em; text-transform: uppercase; color: var(--ink2); border-bottom: 1pt solid var(--ink); padding: 3px 6px 3px 0; }
+td { padding: 4.4px 7px 4.4px 0; border-bottom: .5pt solid var(--line); vertical-align: top; }
+td:first-child { font-weight: 600; padding-right: 14px; }
+.note { background: var(--card); border-left: 2.4pt solid var(--accent); border-radius: 0 8px 8px 0; padding: 8px 12px; margin: 8px 0 10px; font-size: 10.8pt; }
+.note.dark { background: var(--dark); color: #eceae6; border-left-color: #0a84ff; }
+.pull { font-family: "Iowan Old Style", Palatino, Georgia, serif; font-size: 19pt; line-height: 1.22; font-style: italic; color: var(--ink); border-top: 2pt solid var(--accent); padding-top: 8px; margin: 6px 0 10px; }
+.stats { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0 8mm; margin: 8px 0 10px; }
+.stat { border-top: 1.4pt solid var(--ink); padding-top: 5px; }
+.stat .v { font-family: "Iowan Old Style", Palatino, Georgia, serif; font-size: 27pt; line-height: 1; font-weight: 600; white-space: nowrap; }
+.stat .v small { font-size: 12pt; color: var(--ink2); font-weight: 400; }
+.stat .l { font-size: 9.6pt; color: var(--ink2); margin-top: 3px; }
+figure { margin: 6px 0 8px; }
+figure img, figure svg { display: block; max-width: 100%; }
+figcaption { font-size: 9pt; color: var(--ink2); font-style: italic; margin-top: 5px; }
+.shot { border-radius: 9px; overflow: hidden; box-shadow: 0 1.2mm 4mm rgba(38,35,30,.22), 0 0 0 .4pt rgba(38,35,30,.25); background: #000; }
+.shot img { width: 100%; }
+.full { grid-column: 1 / -1; }
+.band { position: absolute; left: 0; right: 0; background: var(--dark); color: #fff; }
+.card { background: var(--card); border: .5pt solid var(--line); border-radius: 9px; padding: 8px 10px; }
+.card h4 { margin-top: 0; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; }
+.grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px 8px; }
+.grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px 8px; }
+.sw { border-radius: 8px; padding: 8px 8px 6px; font-size: 8.6pt; border: .5pt solid rgba(0,0,0,.12); }
+.sw b { display: block; font-size: 10pt; }
+.pillx { display: inline-block; border-radius: 99px; background: #ece6da; padding: 1px 9px; font-size: 8pt; font-weight: 600; }
+.mk { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 9.6pt; font-weight: 700; line-height: 18px; text-align: center; box-shadow: 0 0 0 1.4pt #fff; }
+.legend { counter-reset: lg; list-style: none; padding: 0; margin: 0; font-size: 10.4pt; }
+.legend li { position: relative; padding-left: 22px; margin: 4px 0; }
+.legend li::before { counter-increment: lg; content: counter(lg); position: absolute; left: 0; top: 1px; width: 15px; height: 15px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 8.6pt; font-weight: 700; line-height: 15px; text-align: center; }
+
+/* couverture */
+.cover { padding: 0; background: var(--paper); }
+.cover .art { position: absolute; left: 127mm; top: 0; width: 170mm; height: 210mm; object-fit: cover; }
+.cover .plate { position: absolute; left: 15mm; top: 15mm; bottom: 15mm; width: 100mm; padding: 10mm 0 0; display: flex; flex-direction: column; }
+.cover h1 { font-size: 60pt; letter-spacing: -.02em; line-height: 1; margin: 6px 0 8px; }
+.cover .kind { font-family: "Iowan Old Style", Palatino, Georgia, serif; font-size: 22pt; font-style: italic; line-height: 1.18; margin-bottom: 10px; }
+.cover .sub p { font-size: 11.6pt; color: #3a352d; margin-bottom: 5px; }
+.cover .meta { margin-top: auto; font-size: 8.8pt; color: var(--ink2); border-top: .6pt solid var(--line); padding-top: 6px; }
+.cover .meta b { color: var(--ink); }
+
+/* ouverture de chapitre */
+.opener { padding: 0; }
+.opener .art { position: absolute; left: 0; top: 0; width: 112mm; height: 210mm; object-fit: cover; }
+.opener .txt { position: absolute; left: 126mm; right: 15mm; top: 34mm; bottom: 14mm; }
+.opener .num { font-family: "Iowan Old Style", Palatino, Georgia, serif; font-size: 96pt; line-height: .85; color: var(--accent); font-weight: 600; margin-bottom: 8px; }
+.opener.right .art { left: auto; right: 0; }
+.opener .one { min-width: 0; }
+.opener.right .txt { left: 15mm; right: 126mm; }
+
+/* sommaire */
+.toc { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12mm; }
+.toc .it { display: grid; grid-template-columns: 17mm 1fr auto; align-items: baseline; padding: 4.4px 0; border-bottom: .5pt solid var(--line); }
+.toc .it .n { font-family: "Iowan Old Style", Palatino, Georgia, serif; font-size: 17pt; color: var(--accent); }
+.toc .it .t { font-size: 11.4pt; font-weight: 600; }
+.toc .it .p { font-size: 9.6pt; color: var(--ink2); }
+.dark-page { background: var(--dark); color: #eceae6; }
+.dark-page .rh, .dark-page .rf { color: #8d8a85; }
+.dark-page .rf b { color: #fff; }
+.dark-page h2, .dark-page h3 { color: #fff; }
+.dark-page td { border-color: #2e2e33; }
+.dark-page th { color: #9a978f; border-color: #55534e; }
+</style></head><body>
+<section class="page cover"><img class="art" src="../img/cover-guide.jpg" alt="">
+<div class="plate"><div class="kick">DESKTOP MAC TOOLKIT</div><h1><span class="nm"><span class="m">m</span>RING</span></h1>
+<div class="kind">Guide d'utilisation<br><span style="color:#5f594d">User Guide</span></div>
+<div class="sub"><p>Maîtriser la roue radiale, les skins flat, les packs de recettes, les dossiers surveillés et les réglages système.</p><p style="color:#4f493f">Master the radial wheel, flat skins, preset packs, watched folders and system settings.</p></div>
+<div class="meta"><b>Version 1.0.0</b> · 3 décembre 2026 · December 3, 2026<br>Starbudweiser &amp; Gemini (Google) · MIT · github.com/starbudweiser/mRING</div></div></section>
+<section class="page "><div class="kick">Sommaire · Contents</div><h2>Sommaire <span style="color:#5f594d;font-style:italic">/ Contents</span></h2><div class="toc" style="margin-top:10px"><div class="it"><span class="n">1</span><span class="t">Roue et déclenchement<br><span style="font-weight:400;color:#5f594d">Wheel and triggers</span></span><span class="p">3</span></div><div class="it"><span class="n">2</span><span class="t">Skins, thèmes et packs<br><span style="font-weight:400;color:#5f594d">Skins, themes and packs</span></span><span class="p">5</span></div><div class="it"><span class="n">3</span><span class="t">Formats et RAW vers DNG<br><span style="font-weight:400;color:#5f594d">Formats and RAW to DNG</span></span><span class="p">7</span></div><div class="it"><span class="n">4</span><span class="t">Système, présence et exclusions<br><span style="font-weight:400;color:#5f594d">System, presence and exclusions</span></span><span class="p">9</span></div></div><div style="margin-top:10mm;height:78mm;border-radius:10px;background:#131217 url(../img/cover-guide.jpg) center/contain no-repeat"></div><div class="rf"><span>DESKTOP MAC TOOLKIT · v1.0.0</span><b>2</b></div></section>
+<section class="page opener"><img class="art" src="../img/wheel.jpg" alt="">
+<div class="txt"><div class="num">1</div><div class="one"><div class="col">
+<div class="kick">Roue · Wheel</div><h2 style="font-size:30pt">Roue et déclenchement</h2><h2 style="font-size:20pt;color:#5f594d;font-style:italic;margin-bottom:12px">Wheel and triggers</h2>
+<p class="lead">Comprendre l'écran principal et l'ouverture au clic droit.</p><p class="lead" style="color:#5f594d">Understand the main window and right-click detection.</p></div></div></div></section>
+<section class="page "><div class="rh"><span><span class="nm"><span class="m">m</span>RING</span> · Guide d'utilisation · User Guide</span><span>Roue · Wheel</span></div><div class="bi" style="margin-bottom:6px"><div class=col><div class="kick">Roue · Wheel</div><h2>L'espace de travail</h2></div><div class="col"><div class="kick" style="color:#5f594d">&nbsp;</div><h2 style="color:#5a5448">The workspace</h2></div></div><div class="bi "><div class="col" lang="fr"><div style="position:relative"><div class="shot"><img src="../img/atelier-fr.png" alt=""></div><span class="mk" style="left:11%;top:22%">1</span><span class="mk" style="left:38%;top:13%">2</span><span class="mk" style="left:42%;top:26%">3</span><span class="mk" style="left:44%;top:62%">4</span><span class="mk" style="left:82%;top:28%">5</span><span class="mk" style="left:82%;top:62%">6</span></div><div style="margin-top:9px"><ol class="legend"><li>Navigation latérale : Roue et skins, Packs et recettes, Dossiers surveillés, File et historique, Applis exclues et Réglages.</li><li>Modes de roue : ⇧ Convertir, ⌃ Outils et ⌥ Actions, et types de médias : Images, RAW, Vidéos, Audio.</li><li>Sélecteurs de skin (4 styles flat), de palette couleur (5 thèmes) et de disposition de texte (courbé ou horizontal).</li><li>Aperçu interactif identique à la roue flottante : survolez un pétale pour ouvrir le deuxième anneau et lire le poids estimé au centre.</li><li>Six packs préconfigurés (Équilibré, Photographe, Créateur Web, Monteur Vidéo, Audio / Podcast, Partage rapide).</li><li>Pétales actifs du pack sélectionné et historique récent des conversions avec gain de place.</li></ol></div></div><div class="col" lang="en"><div style="position:relative"><div class="shot"><img src="../img/atelier-en.png" alt=""></div><span class="mk" style="left:11%;top:22%">1</span><span class="mk" style="left:38%;top:13%">2</span><span class="mk" style="left:42%;top:26%">3</span><span class="mk" style="left:44%;top:62%">4</span><span class="mk" style="left:82%;top:28%">5</span><span class="mk" style="left:82%;top:62%">6</span></div><div style="margin-top:9px"><ol class="legend"><li>Sidebar navigation: Wheel & skins, Packs & recipes, Watched folders, Queue & history, Excluded apps and Settings.</li><li>Wheel modes: ⇧ Convert, ⌃ Tools and ⌥ Actions, plus media types: Images, RAW, Videos, Audio.</li><li>Selectors for skin (4 flat styles), color palette (5 themes) and label layout (curved or horizontal).</li><li>Interactive preview identical to the floating wheel: hover a petal to open the second ring and read the estimated size at the hub.</li><li>Six ready-to-use packs (Balanced, Photographer, Web Creator, Video Editor, Audio / Podcast, Quick Share).</li><li>Active petals for the selected pack and recent conversion history with size savings.</li></ol></div></div></div><div class="rf"><span>DESKTOP MAC TOOLKIT · v1.0.0</span><b>4</b></div></section>
+<section class="page opener right"><img class="art" src="../img/packs.jpg" alt="">
+<div class="txt"><div class="num">2</div><div class="one"><div class="col">
+<div class="kick">Apparence · Appearance</div><h2 style="font-size:30pt">Skins, thèmes et packs</h2><h2 style="font-size:20pt;color:#5f594d;font-style:italic;margin-bottom:12px">Skins, themes and packs</h2>
+<p class="lead">Adapter la géométrie et les couleurs à votre manière de travailler.</p><p class="lead" style="color:#5f594d">Match the geometry and colors to the way you work.</p></div></div></div></section>
+<section class="page "><div class="rh"><span><span class="nm"><span class="m">m</span>RING</span> · Guide d'utilisation · User Guide</span><span>Apparence · Appearance</span></div><div class="bi" style="margin-bottom:6px"><div class=col><div class="kick">Apparence · Appearance</div><h2>Thème clair sable et skins flat</h2></div><div class="col"><div class="kick" style="color:#5f594d">&nbsp;</div><h2 style="color:#5a5448">Sand light theme and flat skins</h2></div></div><div class="bi "><div class="col" lang="fr"><figure><div class="shot"><img src="../img/light-fr.png" alt="" style=""></div><figcaption>La fenêtre et la roue en thème clair sable (#ece3d0, surfaces #f7f1e3) avec l'accent orange sable (#c2641a). Chaque skin reste 100 % plat, sans flou ni transparence.</figcaption></figure></div><div class="col" lang="en"><figure><div class="shot"><img src="../img/light-en.png" alt="" style=""></div><figcaption>The window and wheel in sand light mode (#ece3d0, surfaces #f7f1e3) with the sand-orange accent (#c2641a). Every skin stays 100% flat, with no blur or transparency.</figcaption></figure></div></div><div class="bi "><div class="col" lang="fr"><ul><li>Pétales mats : secteurs à écarts parallèles constants et congés tangents.</li><li>Anneau continu : roue monobloc divisée par des filets nets de 1 px.</li><li>Pastilles orbitales : cercles équidistants sur orbite avec satellites alignés.</li><li>Instrument : angles vifs (0 px), repères angulaires et police monospace.</li></ul></div><div class="col" lang="en"><ul><li>Matte petals: sectors with constant parallel gaps and tangent fillets.</li><li>Continuous ring: solid wheel split by crisp 1 px radial lines.</li><li>Orbital dots: evenly spaced circles on an orbit with aligned satellites.</li><li>Instrument: sharp 0 px corners, radial tick marks and monospace type.</li></ul></div></div><div class="rf"><span>DESKTOP MAC TOOLKIT · v1.0.0</span><b>6</b></div></section>
+<section class="page opener"><img class="art" src="../img/settings.jpg" alt="">
+<div class="txt"><div class="num">3</div><div class="one"><div class="col">
+<div class="kick">Formats · Formats</div><h2 style="font-size:30pt">Formats et RAW vers DNG</h2><h2 style="font-size:20pt;color:#5f594d;font-style:italic;margin-bottom:12px">Formats and RAW to DNG</h2>
+<p class="lead">Les moteurs locaux utilisés pour chaque famille de fichiers.</p><p class="lead" style="color:#5f594d">The local engines used for each media family.</p></div></div></div></section>
+<section class="page "><div class="rh"><span><span class="nm"><span class="m">m</span>RING</span> · Guide d'utilisation · User Guide</span><span>Formats · Formats</span></div><div class="bi" style="margin-bottom:6px"><div class=col><div class="kick">Formats · Formats</div><h2>Conversions prises en charge</h2></div><div class="col"><div class="kick" style="color:#5f594d">&nbsp;</div><h2 style="color:#5a5448">Supported conversions</h2></div></div><div class="bi "><div class="col" lang="fr"><table><tr><th>Type détecté</th><th>Formats et outils disponibles</th></tr><tr><td>Images</td><td>JPG, WEBP, AVIF, PNG, HEIC, PDF, ICO, redimensionnement, suppression EXIF/GPS, OCR Apple Vision</td></tr><tr><td>Photos RAW</td><td>CR2, CR3, NEF, ARW, RAF, ORF, RW2, PEF → DNG sans perte (Adobe DNG Converter), TIFF 16 bits P3/sRGB, JPG Q95, Client 2048 px</td></tr><tr><td>Vidéos</td><td>MP4 H.264 et HEVC (VideoToolbox Apple Silicon), ProRes Proxy/LT, objectif < 25 Mo, GIF, extraction audio, suppression son</td></tr><tr><td>Audio</td><td>MP3, M4A (AAC AudioToolbox), FLAC, OPUS, WAV 24 bits, normalisation −14 / −16 LUFS, mixage Mono</td></tr><tr><td>Actions (⌥)</td><td>ZIP sans .DS_Store, AirDrop natif, copie du chemin POSIX ou du nom, réunion en PDF, ouverture du Terminal</td></tr></table></div><div class="col" lang="en"><table><tr><th>Detected type</th><th>Available formats and tools</th></tr><tr><td>Images</td><td>JPG, WEBP, AVIF, PNG, HEIC, PDF, ICO, resize, EXIF/GPS strip, Apple Vision OCR</td></tr><tr><td>RAW photos</td><td>CR2, CR3, NEF, ARW, RAF, ORF, RW2, PEF → lossless DNG (Adobe DNG Converter), 16-bit TIFF P3/sRGB, JPG Q95, Client 2048 px</td></tr><tr><td>Videos</td><td>MP4 H.264 and HEVC (Apple Silicon VideoToolbox), ProRes Proxy/LT, < 25 MB target, GIF, audio extract, mute</td></tr><tr><td>Audio</td><td>MP3, M4A (AAC AudioToolbox), FLAC, OPUS, 24-bit WAV, −14 / −16 LUFS loudness, Mono mix</td></tr><tr><td>Actions (⌥)</td><td>Clean ZIP without .DS_Store, native AirDrop, copy POSIX path or name, merge to PDF, open Terminal</td></tr></table></div></div><div class="bi "><div class="col" lang="fr"><div class="note">Les dossiers surveillés utilisent kqueue (0 % de CPU au repos) pour convertir automatiquement les fichiers déposés dedans, sans jamais boucler sur les fichiers déjà convertis.</div></div><div class="col" lang="en"><div class="note">Watched folders use kqueue (0% idle CPU) to convert incoming files automatically without ever looping on already converted outputs.</div></div></div><div class="rf"><span>DESKTOP MAC TOOLKIT · v1.0.0</span><b>8</b></div></section>
+<section class="page "><div class="rh"><span><span class="nm"><span class="m">m</span>RING</span> · Guide d'utilisation · User Guide</span><span>Système · System</span></div><div class="bi" style="margin-bottom:6px"><div class=col><div class="kick">Système · System</div><h2>Intégration macOS</h2></div><div class="col"><div class="kick" style="color:#5f594d">&nbsp;</div><h2 style="color:#5a5448">macOS integration</h2></div></div><div class="bi "><div class="col" lang="fr"><table><tr><th>Réglage</th><th>Comportement</th></tr><tr><td>Présence</td><td>Barre de menus seule, Dock seul ou Les deux, appliqué instantanément sans redémarrer (compatible mHUB)</td></tr><tr><td>Service système</td><td>Lancement silencieux à l'ouverture de session via SMAppService (ou LaunchAgent utilisateur) et actualisation du service Finder</td></tr><tr><td>Applis exclues</td><td>Ajout en un clic depuis les applications ouvertes en mémoire ou depuis /Applications : la roue y reste fermée</td></tr><tr><td>Déclenchement</td><td>Clic droit direct par défaut (⌘ + clic droit = menu macOS), ou sur touche ⇧ / ⌥ / ⌃ au choix</td></tr><tr><td>Mises à jour</td><td>Recherche quotidienne des releases GitHub et vérification stricte de la signature Developer ID avant remplacement</td></tr></table></div><div class="col" lang="en"><table><tr><th>Setting</th><th>Behavior</th></tr><tr><td>Presence</td><td>Menu bar only, Dock only or Both, applied live without restarting (mHUB compatible)</td></tr><tr><td>System service</td><td>Silent launch at login via SMAppService (or user LaunchAgent) plus Finder service refresh</td></tr><tr><td>Excluded apps</td><td>One-click exclude from currently running apps or from /Applications: the wheel stays closed there</td></tr><tr><td>Trigger</td><td>Direct right-click by default (⌘ + right-click = macOS menu), or gated by ⇧ / ⌥ / ⌃</td></tr><tr><td>Updates</td><td>Daily GitHub release check with strict Developer ID signature verification before replacing</td></tr></table></div></div><div class="bi "><div class="col" lang="fr"><div class="ident"><img src="../../assets/AppIcon-1024.png" alt=""><div class="lead" style="font-size:13pt"><span class="nm"><span class="m">m</span>RING</span> · DESKTOP MAC TOOLKIT</div></div></div><div class="col" lang="en"><div class="ident"><img src="../../assets/AppIcon-1024.png" alt=""><div class="lead" style="font-size:13pt"><span class="nm"><span class="m">m</span>RING</span> · DESKTOP MAC TOOLKIT</div></div></div></div><div class="bi "><div class="col" lang="fr"><div class="note">Dans Réglages Système > Confidentialité et sécurité > Accessibilité, cochez <span class="nm"><span class="m">m</span>RING</span> une seule fois : la signature Developer ID stable conserve l'autorisation d'une mise à jour à l'autre.</div></div><div class="col" lang="en"><div class="note">In System Settings > Privacy & Security > Accessibility, enable <span class="nm"><span class="m">m</span>RING</span> once: the stable Developer ID signature keeps the permission across updates.</div></div></div><div class="rf"><span>DESKTOP MAC TOOLKIT · v1.0.0</span><b>9</b></div></section>
+</body></html>
