@@ -12,7 +12,7 @@ d.opener("1", ("Pourquoi mRING", "Why mRING"),
           "Opening a heavy app or a website just to turn a PNG into WEBP or a RAW into DNG wastes time. mRING lives in a wheel right under your pointer."),
          "why.jpg", ("Présentation", "Overview"))
 
-d.add(title(("Présentation", "Overview"), ("Ce que l'appli fait à votre place", "What the app handles for you")) +
+d.add(title(("Présentation", "Overview"), ("Ce que fait mRING", "What mRING handles")) +
       cards([("Clic droit intelligent", "mRING détecte en moins d'une milliseconde le type du fichier (ou du lot homogène) sous votre souris. Sur un dossier, un texte ou une sélection mixte, macOS ouvre son menu contextuel habituel.",
               "Smart right-click", "mRING detects the file type (or homogeneous batch) under your pointer in under a millisecond. On folders, documents or mixed selections, macOS opens its regular contextual menu."),
              ("Deux anneaux, zéro dialogue", "Survolez un pétale pour ouvrir son deuxième anneau de réglages (qualité, largeur, débit, aperçu DNG). Le centre annonce le poids estimé avant même de relâcher.",
@@ -23,7 +23,7 @@ d.add(title(("Présentation", "Overview"), ("Ce que l'appli fait à votre place"
               "Flat customization", "Four geometric flat skins, five color palettes, two label layouts (curved along the petal or horizontal) and six ready-to-use preset packs.")]),
       ("Présentation", "Overview"))
 
-d.add(title(("Atelier", "Workspace"), ("La fenêtre de réglage", "The configuration window")) +
+d.add(title(("Atelier", "Workspace"), ("La fenêtre de réglage", "The settings window")) +
       shot("atelier", ("À gauche, la navigation, les déclencheurs et les économies de disque. Au centre, l'aperçu interactif de la roue (4 skins, 5 palettes, texte courbé ou horizontal). À droite, les 6 packs de recettes.",
                        "On the left, navigation, triggers and disk savings. In the center, the interactive wheel preview (4 skins, 5 palettes, curved or horizontal labels). On the right, the 6 preset packs.")),
       ("Présentation", "Overview"))
@@ -53,7 +53,7 @@ d.opener("3", ("En bref", "At a glance"),
           "Technical specs and the deliberate boundaries of mRING."),
          "brief.jpg", ("En bref", "At a glance"))
 
-d.add(title(("En bref", "At a glance"), ("Fiche technique et limites", "Facts and limits")) +
+d.add(title(("En bref", "At a glance"), ("Fiche technique", "Facts and limits")) +
       table((["Sujet", "Détail"], ["Topic", "Detail"]),
             [(["Version", "1.0.0 · licence MIT"], ["Version", "1.0.0 · MIT license"]),
              (["Système", "macOS 14 ou plus · Apple Silicon"], ["System", "macOS 14 or later · Apple Silicon"]),

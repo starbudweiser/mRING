@@ -28,7 +28,7 @@ d.opener("2", ("Skins, thèmes et packs", "Skins, themes and packs"),
           "Match the geometry and colors to the way you work."),
          "packs.jpg", ("Apparence", "Appearance"), right=True)
 
-d.add(title(("Apparence", "Appearance"), ("Thème clair sable et skins flat", "Sand light theme and flat skins")) +
+d.add(title(("Apparence", "Appearance"), ("Clair sable et skins", "Sand light and skins")) +
       shot("light", ("La fenêtre et la roue en thème clair sable (#ece3d0, surfaces #f7f1e3) avec l'accent orange sable (#c2641a). Chaque skin reste 100 % plat, sans flou ni transparence.",
                      "The window and wheel in sand light mode (#ece3d0, surfaces #f7f1e3) with the sand-orange accent (#c2641a). Every skin stays 100% flat, with no blur or transparency.")) +
       bullets([("Pétales mats : secteurs à écarts parallèles constants et congés tangents.", "Matte petals: sectors with constant parallel gaps and tangent fillets."),
@@ -43,7 +43,7 @@ d.opener("3", ("Formats et RAW vers DNG", "Formats and RAW to DNG"),
           "The local engines used for each media family."),
          "settings.jpg", ("Formats", "Formats"))
 
-d.add(title(("Formats", "Formats"), ("Conversions prises en charge", "Supported conversions")) +
+d.add(title(("Formats", "Formats"), ("Formats pris en charge", "Supported formats")) +
       table((["Type détecté", "Formats et outils disponibles"], ["Detected type", "Available formats and tools"]),
             [(["Images", "JPG, WEBP, AVIF, PNG, HEIC, PDF, ICO, redimensionnement, suppression EXIF/GPS, OCR Apple Vision"], ["Images", "JPG, WEBP, AVIF, PNG, HEIC, PDF, ICO, resize, EXIF/GPS strip, Apple Vision OCR"]),
              (["Photos RAW", "CR2, CR3, NEF, ARW, RAF, ORF, RW2, PEF → DNG sans perte (Adobe DNG Converter), TIFF 16 bits P3/sRGB, JPG Q95, Client 2048 px"], ["RAW photos", "CR2, CR3, NEF, ARW, RAF, ORF, RW2, PEF → lossless DNG (Adobe DNG Converter), 16-bit TIFF P3/sRGB, JPG Q95, Client 2048 px"]),
@@ -55,7 +55,7 @@ d.add(title(("Formats", "Formats"), ("Conversions prises en charge", "Supported 
       ("Formats", "Formats"))
 
 # 4 -------------------------------------------------------------------------------------------------------------------------------
-d.chapter("4", ("Système, présence et exclusions", "System, presence and exclusions"))
+d.chapter("4", ("Système et exclusions", "System and exclusions"))
 d.add(title(("Système", "System"), ("Intégration macOS", "macOS integration")) +
       table((["Réglage", "Comportement"], ["Setting", "Behavior"]),
             [(["Présence", "Barre de menus seule, Dock seul ou Les deux, appliqué instantanément sans redémarrer (compatible mHUB)"], ["Presence", "Menu bar only, Dock only or Both, applied live without restarting (mHUB compatible)"]),
