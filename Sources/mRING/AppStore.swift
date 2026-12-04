@@ -31,7 +31,7 @@ enum AppPaths {
 final class AppStore: ObservableObject {
     static let shared = AppStore()
 
-    static let baseWindowSize = NSSize(width: 1304, height: 778)
+    static let baseWindowSize = NSSize(width: 1110, height: 710)
     static let minWindowSize = NSSize(width: 1040, height: 640)
 
     @Published var settings: AppSettings {
