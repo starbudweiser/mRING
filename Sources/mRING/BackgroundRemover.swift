@@ -27,6 +27,14 @@ final class BackgroundRemover: NSObject, ObservableObject {
     static let modelDownloadURL = URL(string: "https://huggingface.co/mlboydaisuke/coreml-zoo/resolve/main/rmbg/RMBG_1_4.mlpackage.zip")!
 
     @Published private(set) var state: RemoveBgModelState = .notInstalled
+    @Published var customModelsFolderPath: String = "" {
+        didSet {
+            lock.lock()
+            cachedModel = nil
+            lock.unlock()
+            refreshState()
+        }
+    }
 
     private let ciContext = CIContext(options: [
         .useSoftwareRenderer: false,
@@ -35,17 +43,72 @@ final class BackgroundRemover: NSObject, ObservableObject {
     private var cachedModel: MLModel?
     private let lock = NSLock()
 
+    /// Dossier cible pour l'installation automatique : dossier personnalisé si défini,
+    /// sinon `~/Modèles IA` s'il existe déjà sur le Mac, sinon `~/Library/Application Support/mRING/Models`.
     var modelsDirectory: URL {
-        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        let fm = FileManager.default
+        if !customModelsFolderPath.isEmpty {
+            return URL(fileURLWithPath: (customModelsFolderPath as NSString).expandingTildeInPath, isDirectory: true)
+        }
+        let home = fm.homeDirectoryForCurrentUser
+        for candidate in ["Modèles IA", "Mode\u{0300}les IA", "AI Models"] {
+            let dir = home.appendingPathComponent(candidate, isDirectory: true)
+            var isDir: ObjCBool = false
+            if fm.fileExists(atPath: dir.path, isDirectory: &isDir), isDir.boolValue {
+                return dir
+            }
+        }
+        let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         return appSupport.appendingPathComponent("mRING/Models", isDirectory: true)
     }
 
+    /// Tous les dossiers scannés automatiquement pour détecter un modèle RMBG déjà présent.
+    var searchDirectories: [URL] {
+        let fm = FileManager.default
+        let home = fm.homeDirectoryForCurrentUser
+        let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+            .appendingPathComponent("mRING/Models", isDirectory: true)
+        var dirs: [URL] = []
+        if !customModelsFolderPath.isEmpty {
+            dirs.append(URL(fileURLWithPath: (customModelsFolderPath as NSString).expandingTildeInPath, isDirectory: true))
+        }
+        dirs.append(home.appendingPathComponent("Modèles IA", isDirectory: true))
+        dirs.append(home.appendingPathComponent("Mode\u{0300}les IA", isDirectory: true))
+        dirs.append(appSupport)
+        var seen = Set<String>()
+        return dirs.filter { seen.insert($0.standardizedFileURL.path).inserted }
+    }
+
+    /// Retourne l'URL du modèle CoreML compilé détecté automatiquement (dans le dossier choisi, `~/Modèles IA` ou Application Support).
+    var detectedModelURL: URL? {
+        let fm = FileManager.default
+        for dir in searchDirectories {
+            let exact = dir.appendingPathComponent("RMBG_1_4.mlmodelc", isDirectory: true)
+            if fm.fileExists(atPath: exact.path) { return exact }
+            if let entries = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
+                for entry in entries {
+                    let lower = entry.lastPathComponent.lowercased()
+                    if (lower.contains("rmbg") || lower.contains("birefnet")) &&
+                       (lower.hasSuffix(".mlmodelc") || lower.hasSuffix(".mlpackage")) {
+                        return entry
+                    }
+                }
+            }
+        }
+        return nil
+    }
+
     var compiledModelURL: URL {
-        modelsDirectory.appendingPathComponent("RMBG_1_4.mlmodelc", isDirectory: true)
+        detectedModelURL ?? modelsDirectory.appendingPathComponent("RMBG_1_4.mlmodelc", isDirectory: true)
     }
 
     var isInstalled: Bool {
-        FileManager.default.fileExists(atPath: compiledModelURL.path)
+        detectedModelURL != nil
+    }
+
+    var activeLocationDisplay: String {
+        let p = (detectedModelURL?.deletingLastPathComponent() ?? modelsDirectory).path
+        return (p as NSString).abbreviatingWithTildeInPath
     }
 
     var installedSizeText: String {
@@ -183,13 +246,22 @@ final class BackgroundRemover: NSObject, ObservableObject {
         }
         lock.unlock()
 
-        guard isInstalled else {
+        guard let found = detectedModelURL else {
             throw ConversionError.processFailed(L.t("rmbg.notInstalled"))
+        }
+
+        var loadURL = found
+        if found.pathExtension.lowercased() == "mlpackage" {
+            let compiled = try MLModel.compileModel(at: found)
+            let dest = found.deletingPathExtension().appendingPathExtension("mlmodelc")
+            try? FileManager.default.removeItem(at: dest)
+            try FileManager.default.moveItem(at: compiled, to: dest)
+            loadURL = dest
         }
 
         let cfg = MLModelConfiguration()
         cfg.computeUnits = .all
-        let model = try MLModel(contentsOf: compiledModelURL, configuration: cfg)
+        let model = try MLModel(contentsOf: loadURL, configuration: cfg)
 
         lock.lock()
         cachedModel = model

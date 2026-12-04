@@ -313,6 +313,9 @@ enum L {
             "progress.topRight": "Haut droite",
             "progress.bottomCenter": "Bas centre",
             "progress.finderIcon": "Icône Finder",
+            "rmbg.folder": "Dossier modèles",
+            "rmbg.openFolder": "Ouvrir",
+            "rmbg.detect": "Détecter",
         ],
         .en: [
             "app.tagline": "Radial file converter for macOS: right-click, drag-and-drop and 100% local conversions.",
@@ -607,6 +610,9 @@ enum L {
             "progress.topRight": "Top right",
             "progress.bottomCenter": "Bottom center",
             "progress.finderIcon": "Finder icon",
+            "rmbg.folder": "Models folder",
+            "rmbg.openFolder": "Open",
+            "rmbg.detect": "Detect",
         ],
         .es: [
             "app.tagline": "Conversor radial de archivos para macOS: clic derecho, arrastrar y soltar y conversiones 100 % locales.",
@@ -901,6 +907,9 @@ enum L {
             "progress.topRight": "Arriba derecha",
             "progress.bottomCenter": "Abajo centro",
             "progress.finderIcon": "Icono Finder",
+            "rmbg.folder": "Carpeta modelos",
+            "rmbg.openFolder": "Abrir",
+            "rmbg.detect": "Detectar",
         ],
         .it: [
             "app.tagline": "Convertitore radiale di file per macOS: clic destro, trascinamento e conversioni 100 % locali.",
@@ -1195,6 +1204,9 @@ enum L {
             "progress.topRight": "Alto destra",
             "progress.bottomCenter": "Basso centro",
             "progress.finderIcon": "Icona Finder",
+            "rmbg.folder": "Cartella modelli",
+            "rmbg.openFolder": "Apri",
+            "rmbg.detect": "Rileva",
         ]
     ]
 }

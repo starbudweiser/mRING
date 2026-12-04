@@ -979,7 +979,7 @@ struct MainWindowView: View {
                 .padding(14)
                 .background(cardBackground)
 
-                // Détourage HD CoreML (RMBG-1.4, hors Apple Vision)
+                // Détourage HD CoreML (RMBG-1.4, détection auto ~/Modèles IA ou dossier personnalisé + installation auto)
                 VStack(alignment: .leading, spacing: 10) {
                     Text(L.t("settings.rmbgTitle"))
                         .font(Fonts.ui(12.5, weight: .semibold))
@@ -988,6 +988,40 @@ struct MainWindowView: View {
                     Text(L.t("settings.rmbgDesc"))
                         .font(Fonts.ui(12))
                         .foregroundColor(colors.textMuted)
+
+                    HStack(spacing: 8) {
+                        Text(L.t("rmbg.folder"))
+                            .font(Fonts.ui(12.5))
+                            .foregroundColor(colors.text)
+                        Text(remover.activeLocationDisplay)
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .foregroundColor(colors.textMuted)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Spacer()
+                        Button(L.t("btn.choose")) {
+                            let panel = NSOpenPanel()
+                            panel.canChooseDirectories = true
+                            panel.canChooseFiles = false
+                            panel.canCreateDirectories = true
+                            if panel.runModal() == .OK, let u = panel.url {
+                                store.settings.modelsFolderPath = u.path
+                            }
+                        }
+                        .buttonStyle(FlatPillButtonStyle(colors: colors, primary: false, radius: max(4, r * 0.55)))
+                        Button(L.t("rmbg.openFolder")) {
+                            let dir = remover.detectedModelURL?.deletingLastPathComponent() ?? remover.modelsDirectory
+                            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                            NSWorkspace.shared.open(dir)
+                        }
+                        .buttonStyle(FlatPillButtonStyle(colors: colors, primary: false, radius: max(4, r * 0.55)))
+                        Button(L.t("rmbg.detect")) {
+                            remover.refreshState()
+                        }
+                        .buttonStyle(FlatPillButtonStyle(colors: colors, primary: false, radius: max(4, r * 0.55)))
+                    }
+
+                    Divider().overlay(colors.border.opacity(0.5))
 
                     HStack {
                         switch remover.state {

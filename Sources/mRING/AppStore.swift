@@ -43,6 +43,10 @@ final class AppStore: ObservableObject {
             }
             if oldValue.legibleFont != settings.legibleFont {
                 Fonts.apply(settings.legibleFont)
+        BackgroundRemover.shared.customModelsFolderPath = settings.modelsFolderPath
+            }
+            if oldValue.modelsFolderPath != settings.modelsFolderPath {
+                BackgroundRemover.shared.customModelsFolderPath = settings.modelsFolderPath
             }
             if abs(oldValue.interfaceZoom - settings.interfaceZoom) > 0.001 {
                 NotificationCenter.default.post(name: .mringZoomChanged, object: nil)
@@ -75,6 +79,7 @@ final class AppStore: ObservableObject {
         }
 
         Fonts.apply(settings.legibleFont)
+        BackgroundRemover.shared.customModelsFolderPath = settings.modelsFolderPath
         let screenArea = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame.size ?? NSSize(width: 1440, height: 900)
         appliedZoom = InterfaceZoom.fitting(settings.interfaceZoom, in: screenArea, base: Self.minWindowSize)
 

@@ -239,6 +239,7 @@ struct AppSettings: Codable, Equatable {
     var legibleFont: Bool = false
     var interfaceZoom: Double = 1.0
     var progressStyle: ProgressDisplayStyle = .topCenter
+    var modelsFolderPath: String = ""
 
     init() {}
 
@@ -264,6 +265,7 @@ struct AppSettings: Codable, Equatable {
         legibleFont = (try? c.decode(Bool.self, forKey: .legibleFont)) ?? false
         interfaceZoom = (try? c.decode(Double.self, forKey: .interfaceZoom)) ?? 1.0
         progressStyle = (try? c.decode(ProgressDisplayStyle.self, forKey: .progressStyle)) ?? .topCenter
+        modelsFolderPath = (try? c.decode(String.self, forKey: .modelsFolderPath)) ?? ""
     }
 }
 
