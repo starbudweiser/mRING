@@ -324,8 +324,9 @@ final class ConversionEngine {
         var completed = 0
         var lastError: String?
 
+        let batchLabel = total == 1 ? urls[0].lastPathComponent : L.t("wheel.filesCount", total)
         onProgress(ConversionJobProgress(
-            title: "\(petal.title) · \(L.t("wheel.filesCount", total))",
+            title: "\(petal.title) · \(batchLabel)",
             subtitle: L.t("wheel.converting"),
             fraction: 0.05,
             isDone: false,

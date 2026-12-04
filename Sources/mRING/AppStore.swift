@@ -191,7 +191,8 @@ final class AppStore: ObservableObject {
                 isError: false
             ),
             isDark: isDarkResolved,
-            cornerRadius: settings.cornerRadius
+            cornerRadius: settings.cornerRadius,
+            style: settings.progressStyle
         )
     }
 
@@ -229,7 +230,8 @@ final class AppStore: ObservableObject {
                     isError: false
                 ),
                 isDark: self.isDarkResolved,
-                cornerRadius: self.settings.cornerRadius
+                cornerRadius: self.settings.cornerRadius,
+                style: self.settings.progressStyle
             )
         }
     }
@@ -239,6 +241,7 @@ final class AppStore: ObservableObject {
         activeConversions += 1
         let dark = isDarkResolved
         let radius = settings.cornerRadius
+        let style = settings.progressStyle
 
         Task { [weak self] in
             let records = await ConversionEngine.shared.execute(
@@ -247,7 +250,7 @@ final class AppStore: ObservableObject {
                 subPreset: subPreset
             ) { progress in
                 DispatchQueue.main.async {
-                    self?.toastOverlay.update(progress: progress, isDark: dark, cornerRadius: radius)
+                    self?.toastOverlay.update(progress: progress, isDark: dark, cornerRadius: radius, style: style, sourceURLs: urls)
                 }
             }
             await MainActor.run {

@@ -829,6 +829,20 @@ struct MainWindowView: View {
                         )
                     }
 
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(L.t("settings.progressStyle"))
+                            .font(Fonts.ui(12.5))
+                            .foregroundColor(colors.text)
+                        segmentedRow(
+                            items: ProgressDisplayStyle.allCases,
+                            selected: store.settings.progressStyle,
+                            title: { L.t($0.labelKey) },
+                            accentActive: true
+                        ) {
+                            store.settings.progressStyle = $0
+                        }
+                    }
+
                     HStack {
                         Text(L.t("settings.radius"))
                             .font(Fonts.ui(13))

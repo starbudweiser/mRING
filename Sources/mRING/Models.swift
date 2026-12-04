@@ -61,6 +61,12 @@ enum PresenceMode: String, Codable, CaseIterable, Identifiable {
     var labelKey: String { "settings.presence.\(rawValue)" }
 }
 
+enum ProgressDisplayStyle: String, Codable, CaseIterable, Identifiable {
+    case topCenter, topRight, bottomCenter, finderIcon
+    var id: String { rawValue }
+    var labelKey: String { "progress.\(rawValue)" }
+}
+
 enum ActionOperation: String, Codable, Equatable {
     // Images & RAW
     case imageJPG, imagePNG, imageWEBP, imageAVIF, imageHEIC, imageTIFF16, imagePDF, imageICO
@@ -232,6 +238,7 @@ struct AppSettings: Codable, Equatable {
     var hasConfirmedGofileWarning: Bool = false
     var legibleFont: Bool = false
     var interfaceZoom: Double = 1.0
+    var progressStyle: ProgressDisplayStyle = .topCenter
 
     init() {}
 
@@ -256,6 +263,7 @@ struct AppSettings: Codable, Equatable {
         hasConfirmedGofileWarning = (try? c.decode(Bool.self, forKey: .hasConfirmedGofileWarning)) ?? false
         legibleFont = (try? c.decode(Bool.self, forKey: .legibleFont)) ?? false
         interfaceZoom = (try? c.decode(Double.self, forKey: .interfaceZoom)) ?? 1.0
+        progressStyle = (try? c.decode(ProgressDisplayStyle.self, forKey: .progressStyle)) ?? .topCenter
     }
 }
 

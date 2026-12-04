@@ -964,14 +964,37 @@ final class WheelOverlayController {
     }
 }
 
-/// Carte flottante compacte en bas de l'écran pour suivre les conversions sans voler le focus.
+/// Carte flottante compacte (haut centre / haut droite / bas centre) OU barre de progression native dans l'icône Finder.
 @MainActor
 final class ProgressToastController {
     private var panel: NSPanel?
     private var dismissWork: DispatchWorkItem?
+    private var publishedProgresses: [URL: Progress] = [:]
 
-    func update(progress: ConversionJobProgress, isDark: Bool, cornerRadius: Double) {
+    func update(
+        progress: ConversionJobProgress,
+        isDark: Bool,
+        cornerRadius: Double,
+        style: ProgressDisplayStyle = .topCenter,
+        sourceURLs: [URL] = []
+    ) {
         dismissWork?.cancel()
+
+        // Mode natif : barre de progression directement sur l'icône Finder du/des fichier(s) d'origine
+        if style == .finderIcon && !sourceURLs.isEmpty && !progress.isError {
+            updateFinderIconProgress(urls: sourceURLs, fraction: progress.fraction, isDone: progress.isDone)
+            if let p = panel {
+                p.orderOut(nil)
+                panel = nil
+            }
+            return
+        }
+
+        // Nettoyage si on change de mode en cours de route
+        if !publishedProgresses.isEmpty {
+            unpublishAllFinderProgress()
+        }
+
         let colors = SocleColors(isDark: isDark)
 
         let toastView = HStack(spacing: 10) {
@@ -985,11 +1008,11 @@ final class ProgressToastController {
             }
             VStack(alignment: .leading, spacing: 3) {
                 Text(progress.title)
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(Fonts.ui(12.5, weight: .semibold))
                     .foregroundColor(colors.text)
                     .lineLimit(1)
                 Text(progress.subtitle)
-                    .font(.system(size: 11))
+                    .font(Fonts.ui(11))
                     .foregroundColor(colors.textMuted)
                     .lineLimit(1)
                 GeometryReader { geo in
@@ -1017,11 +1040,10 @@ final class ProgressToastController {
                 )
         )
 
-        if panel == nil {
-            let mouse = NSEvent.mouseLocation
-            let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main ?? NSScreen.screens[0]
-            let vf = screen.visibleFrame
-            let rect = NSRect(x: vf.midX - 180, y: vf.minY + 24, width: 360, height: 68)
+        let rect = frameRect(for: style)
+        if let existing = panel {
+            existing.setFrame(rect, display: true)
+        } else {
             let p = NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             p.isOpaque = false
             p.backgroundColor = .clear
@@ -1043,6 +1065,60 @@ final class ProgressToastController {
             dismissWork = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.6, execute: work)
         }
+    }
+
+    private func frameRect(for style: ProgressDisplayStyle) -> NSRect {
+        let mouse = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main ?? NSScreen.screens[0]
+        let vf = screen.visibleFrame
+        let w: CGFloat = 360
+        let h: CGFloat = 68
+        switch style {
+        case .topCenter, .finderIcon:
+            return NSRect(x: vf.midX - w / 2, y: vf.maxY - h - 16, width: w, height: h)
+        case .topRight:
+            return NSRect(x: vf.maxX - w - 18, y: vf.maxY - h - 16, width: w, height: h)
+        case .bottomCenter:
+            return NSRect(x: vf.midX - w / 2, y: vf.minY + 24, width: w, height: h)
+        }
+    }
+
+    private func updateFinderIconProgress(urls: [URL], fraction: Double, isDone: Bool) {
+        let completed = Int64(max(0, min(1000, (fraction * 1000.0).rounded())))
+        for url in urls {
+            let prog: Progress
+            if let existing = publishedProgresses[url] {
+                prog = existing
+            } else {
+                let p = Progress(parent: nil, userInfo: [
+                    .fileURLKey: url,
+                    .fileOperationKindKey: Progress.FileOperationKind.copying
+                ])
+                p.kind = .file
+                p.totalUnitCount = 1000
+                p.isCancellable = false
+                p.isPausable = false
+                p.publish()
+                publishedProgresses[url] = p
+                prog = p
+            }
+            prog.completedUnitCount = isDone ? 1000 : max(50, completed)
+        }
+
+        if isDone {
+            let work = DispatchWorkItem { [weak self] in
+                self?.unpublishAllFinderProgress()
+            }
+            dismissWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
+        }
+    }
+
+    private func unpublishAllFinderProgress() {
+        for (_, p) in publishedProgresses {
+            p.unpublish()
+        }
+        publishedProgresses.removeAll()
     }
 }
 

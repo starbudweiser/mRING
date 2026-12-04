@@ -308,6 +308,11 @@ enum L {
             "menu.zoomIn": "Agrandir",
             "menu.zoomOut": "Réduire l'interface",
             "menu.zoomReset": "Taille réelle",
+            "settings.progressStyle": "Progression des conversions",
+            "progress.topCenter": "Haut centre",
+            "progress.topRight": "Haut droite",
+            "progress.bottomCenter": "Bas centre",
+            "progress.finderIcon": "Icône Finder",
         ],
         .en: [
             "app.tagline": "Radial file converter for macOS: right-click, drag-and-drop and 100% local conversions.",
@@ -597,6 +602,11 @@ enum L {
             "menu.zoomIn": "Zoom In",
             "menu.zoomOut": "Zoom Out",
             "menu.zoomReset": "Actual Size",
+            "settings.progressStyle": "Conversion progress",
+            "progress.topCenter": "Top center",
+            "progress.topRight": "Top right",
+            "progress.bottomCenter": "Bottom center",
+            "progress.finderIcon": "Finder icon",
         ],
         .es: [
             "app.tagline": "Conversor radial de archivos para macOS: clic derecho, arrastrar y soltar y conversiones 100 % locales.",
@@ -886,6 +896,11 @@ enum L {
             "menu.zoomIn": "Ampliar",
             "menu.zoomOut": "Reducir",
             "menu.zoomReset": "Tamaño real",
+            "settings.progressStyle": "Progreso de conversión",
+            "progress.topCenter": "Arriba centro",
+            "progress.topRight": "Arriba derecha",
+            "progress.bottomCenter": "Abajo centro",
+            "progress.finderIcon": "Icono Finder",
         ],
         .it: [
             "app.tagline": "Convertitore radiale di file per macOS: clic destro, trascinamento e conversioni 100 % locali.",
@@ -1175,6 +1190,11 @@ enum L {
             "menu.zoomIn": "Ingrandisci",
             "menu.zoomOut": "Riduci",
             "menu.zoomReset": "Dimensioni reali",
+            "settings.progressStyle": "Avanzamento conversioni",
+            "progress.topCenter": "Alto centro",
+            "progress.topRight": "Alto destra",
+            "progress.bottomCenter": "Basso centro",
+            "progress.finderIcon": "Icona Finder",
         ]
     ]
 }
