@@ -15,6 +15,6 @@ echo "=== Compilation et installation locale ==="
 "$ROOT/scripts/build.sh" "$VERSION" "$BUILD_NUM" local
 
 echo "=== Notarisation Apple ==="
-DIST="$ROOT/dist" /Volumes/SKYRIM/TOOLS/MAC/_tools/notarize_app.sh "$HOME/Applications/Applications Personnelles/mRING.app"
+DIST="$ROOT/dist" "/Volumes/OWC 6To/TAF/DEV/_TOOLS/notarize_app.sh" "$HOME/Applications/Applications Personnelles/mRING.app"
 
 echo "=== Release prête : $ROOT/dist/mRING.zip ==="

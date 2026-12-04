@@ -84,8 +84,8 @@ make_bundle() {
 </plist>
 PLIST
 
-    if [ -x "/Volumes/SKYRIM/TOOLS/MAC/_tools/sign_app.sh" ]; then
-        /Volumes/SKYRIM/TOOLS/MAC/_tools/sign_app.sh "$TARGET_APP" "$VERSION"
+    if [ -x "/Volumes/OWC 6To/TAF/DEV/_TOOLS/sign_app.sh" ]; then
+        "/Volumes/OWC 6To/TAF/DEV/_TOOLS/sign_app.sh" "$TARGET_APP" "$VERSION"
     else
         codesign --force --deep --sign - --identifier "$BUNDLE_ID" "$TARGET_APP"
     fi
