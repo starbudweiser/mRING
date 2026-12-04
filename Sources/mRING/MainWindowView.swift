@@ -18,12 +18,12 @@ enum NavTab: String, CaseIterable, Identifiable {
     }
     var badgeColor: Color {
         switch self {
-        case .wheel:      return Color(hex: 0xFF6B35)
-        case .packs:      return Color(hex: 0x5E5CE6)
-        case .watched:    return Color(hex: 0x30B0C7)
-        case .history:    return Color(hex: 0x30D158)
-        case .exclusions: return Color(hex: 0xFF9F0A)
-        case .settings:   return Color(hex: 0xBF5AF2)
+        case .wheel:      return Color(hex: 0xE78A4E) // pêche sable
+        case .packs:      return Color(hex: 0x9B97E8) // lavande pastel
+        case .watched:    return Color(hex: 0x7AC7D4) // lagon pastel
+        case .history:    return Color(hex: 0x85CCA2) // sauge pastel
+        case .exclusions: return Color(hex: 0xE8BE74) // miel pastel
+        case .settings:   return Color(hex: 0xCFA0E6) // lilas pastel
         }
     }
 }
@@ -134,7 +134,7 @@ struct MainWindowView: View {
                                     .frame(width: 26, height: 26)
                                 Image(systemName: tab.symbol)
                                     .font(Fonts.ui(13, weight: .semibold))
-                                    .foregroundColor(.white)
+                                    .foregroundColor(Color(hex: 0x18181B))
                             }
                             Text(L.t(tab.titleKey))
                                 .font(.system(size: 13, weight: store.selectedTab == tab ? .semibold : .medium))
