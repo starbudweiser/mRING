@@ -764,353 +764,377 @@ struct MainWindowView: View {
     // MARK: - Vue 6 : Réglages + Mise à jour
 
     private var settingsView: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 12) {
                 Text(L.t("nav.settings"))
                     .font(Fonts.ui(16, weight: .bold))
                     .foregroundColor(colors.text)
 
-                // Apparence
-                VStack(alignment: .leading, spacing: 11) {
-                    Text(L.t("settings.appearance"))
-                        .font(Fonts.ui(12.5, weight: .semibold))
-                        .foregroundColor(colors.textMuted)
+                HStack(alignment: .top, spacing: 12) {
+                    // Colonne gauche : Apparence, Comportement, Service système, Moteurs
+                    VStack(alignment: .leading, spacing: 12) {
+                        // Apparence
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(L.t("settings.appearance"))
+                                .font(Fonts.ui(12.5, weight: .semibold))
+                                .foregroundColor(colors.textMuted)
 
-                    HStack {
-                        Text(L.t("settings.theme"))
-                            .font(Fonts.ui(13))
-                            .foregroundColor(colors.text)
-                        Spacer()
-                        segmentedRow(
-                            items: AppThemeMode.allCases,
-                            selected: store.settings.themeMode,
-                            title: { L.t("settings.theme.\($0.rawValue)") },
-                            accentActive: true
-                        ) {
-                            store.settings.themeMode = $0
-                        }
-                    }
-
-                    Divider().overlay(colors.border.opacity(0.5))
-
-                    HStack {
-                        Text(L.t("look.legible"))
-                            .font(Fonts.ui(13))
-                            .foregroundColor(colors.text)
-                        Spacer()
-                        Toggle("", isOn: $store.settings.legibleFont)
-                            .labelsHidden()
-                            .toggleStyle(.switch)
-                            .tint(colors.accent)
-                    }
-
-                    Divider().overlay(colors.border.opacity(0.5))
-
-                    HStack {
-                        Text(L.t("look.size"))
-                            .font(Fonts.ui(13))
-                            .foregroundColor(colors.text)
-                        Spacer()
-                        let allowed = store.availableZoomLevels()
-                        HStack(spacing: 2) {
-                            ForEach(InterfaceZoom.levels, id: \.self) { level in
-                                let fits = allowed.contains(where: { abs($0 - level) < 0.001 })
-                                let isOn = abs(store.appliedZoom - level) < 0.001
-                                Button {
-                                    if fits { store.settings.interfaceZoom = level }
-                                } label: {
-                                    Text(InterfaceZoom.label(level))
-                                        .font(Fonts.ui(12, weight: isOn ? .semibold : .medium))
-                                        .foregroundColor(isOn ? colors.onAccent : (fits ? colors.textMuted : colors.textMuted.opacity(0.4)))
-                                        .lineLimit(1)
-                                        .fixedSize(horizontal: true, vertical: false)
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 5)
-                                        .background(Capsule().fill(isOn ? colors.accent : .clear))
-                                        .contentShape(Rectangle())
+                            HStack {
+                                Text(L.t("settings.theme"))
+                                    .font(Fonts.ui(12.5))
+                                    .foregroundColor(colors.text)
+                                Spacer()
+                                segmentedRow(
+                                    items: AppThemeMode.allCases,
+                                    selected: store.settings.themeMode,
+                                    title: { L.t("settings.theme.\($0.rawValue)") },
+                                    accentActive: true
+                                ) {
+                                    store.settings.themeMode = $0
                                 }
-                                .buttonStyle(.plain)
-                                .disabled(!fits)
-                                .help(fits ? "" : L.t("look.sizeTooBig"))
+                            }
+
+                            Divider().overlay(colors.border.opacity(0.5))
+
+                            HStack {
+                                Text(L.t("look.legible"))
+                                    .font(Fonts.ui(12.5))
+                                    .foregroundColor(colors.text)
+                                Spacer()
+                                Toggle("", isOn: $store.settings.legibleFont)
+                                    .labelsHidden()
+                                    .toggleStyle(.switch)
+                                    .tint(colors.accent)
+                            }
+
+                            Divider().overlay(colors.border.opacity(0.5))
+
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(L.t("look.size"))
+                                    .font(Fonts.ui(12.5))
+                                    .foregroundColor(colors.text)
+                                let allowed = store.availableZoomLevels()
+                                HStack(spacing: 2) {
+                                    ForEach(InterfaceZoom.levels, id: \.self) { level in
+                                        let fits = allowed.contains(where: { abs($0 - level) < 0.001 })
+                                        let isOn = abs(store.appliedZoom - level) < 0.001
+                                        Button {
+                                            if fits { store.settings.interfaceZoom = level }
+                                        } label: {
+                                            Text(InterfaceZoom.label(level))
+                                                .font(Fonts.ui(11.5, weight: isOn ? .semibold : .medium))
+                                                .foregroundColor(isOn ? colors.onAccent : (fits ? colors.textMuted : colors.textMuted.opacity(0.4)))
+                                                .lineLimit(1)
+                                                .fixedSize(horizontal: true, vertical: false)
+                                                .padding(.horizontal, 9)
+                                                .padding(.vertical, 5)
+                                                .background(Capsule().fill(isOn ? colors.accent : .clear))
+                                                .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.plain)
+                                        .disabled(!fits)
+                                        .help(fits ? "" : L.t("look.sizeTooBig"))
+                                    }
+                                }
+                                .padding(3)
+                                .background(
+                                    Capsule()
+                                        .fill(colors.sunken)
+                                        .overlay(Capsule().strokeBorder(colors.border, lineWidth: 0.5))
+                                )
+                            }
+
+                            Divider().overlay(colors.border.opacity(0.5))
+
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(L.t("settings.progressStyle"))
+                                    .font(Fonts.ui(12.5))
+                                    .foregroundColor(colors.text)
+                                segmentedRow(
+                                    items: ProgressDisplayStyle.allCases,
+                                    selected: store.settings.progressStyle,
+                                    title: { L.t($0.labelKey) },
+                                    accentActive: true
+                                ) {
+                                    store.settings.progressStyle = $0
+                                }
+                            }
+
+                            Divider().overlay(colors.border.opacity(0.5))
+
+                            HStack {
+                                Text(L.t("settings.radius"))
+                                    .font(Fonts.ui(12.5))
+                                    .foregroundColor(colors.text)
+                                Spacer()
+                                Slider(value: $store.settings.cornerRadius, in: 0...24, step: 1)
+                                    .frame(width: 140)
+                                    .tint(colors.accent)
+                                Text("\(Int(store.settings.cornerRadius)) px")
+                                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                                    .foregroundColor(colors.accentText)
+                                    .frame(width: 40, alignment: .trailing)
                             }
                         }
-                        .padding(3)
-                        .background(
-                            Capsule()
-                                .fill(colors.sunken)
-                                .overlay(Capsule().strokeBorder(colors.border, lineWidth: 0.5))
-                        )
-                    }
+                        .padding(14)
+                        .background(cardBackground)
 
-                    Divider().overlay(colors.border.opacity(0.5))
-
-                    HStack {
-                        Text(L.t("settings.progressStyle"))
-                            .font(Fonts.ui(13))
-                            .foregroundColor(colors.text)
-                        Spacer()
-                        segmentedRow(
-                            items: ProgressDisplayStyle.allCases,
-                            selected: store.settings.progressStyle,
-                            title: { L.t($0.labelKey) },
-                            accentActive: true
-                        ) {
-                            store.settings.progressStyle = $0
-                        }
-                    }
-
-                    Divider().overlay(colors.border.opacity(0.5))
-
-                    HStack {
-                        Text(L.t("settings.radius"))
-                            .font(Fonts.ui(13))
-                            .foregroundColor(colors.text)
-                        Spacer()
-                        Slider(value: $store.settings.cornerRadius, in: 0...24, step: 1)
-                            .frame(width: 180)
-                            .tint(colors.accent)
-                        Text("\(Int(store.settings.cornerRadius)) px")
-                            .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                            .foregroundColor(colors.accentText)
-                            .frame(width: 44, alignment: .trailing)
-                    }
-                }
-                .padding(14)
-                .background(cardBackground)
-
-                // Comportement & déclenchement
-                VStack(alignment: .leading, spacing: 11) {
-                    Text(L.t("settings.behavior"))
-                        .font(Fonts.ui(12.5, weight: .semibold))
-                        .foregroundColor(colors.textMuted)
-
-                    HStack {
-                        Text(L.t("settings.triggerMode"))
-                            .font(Fonts.ui(13))
-                            .foregroundColor(colors.text)
-                        Spacer()
-                        Picker("", selection: $store.settings.rightClickTrigger) {
-                            ForEach(RightClickTrigger.allCases) { trig in
-                                Text(L.t(trig.labelKey)).tag(trig)
-                            }
-                        }
-                        .labelsHidden()
-                        .frame(width: 340)
-                    }
-
-                    Divider().overlay(colors.border.opacity(0.5))
-
-                    HStack {
-                        Text(L.t("settings.presence"))
-                            .font(Fonts.ui(13))
-                            .foregroundColor(colors.text)
-                        Spacer()
-                        segmentedRow(
-                            items: PresenceMode.allCases,
-                            selected: store.settings.presenceMode,
-                            title: { L.t($0.labelKey) },
-                            accentActive: true
-                        ) {
-                            store.settings.presenceMode = $0
-                        }
-                    }
-                }
-                .padding(14)
-                .background(cardBackground)
-
-                // Service système (ouverture de session + service Finder)
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Text(L.t("settings.systemService"))
-                            .font(Fonts.ui(12.5, weight: .semibold))
-                            .foregroundColor(colors.textMuted)
-                        Spacer()
-                        Text(serviceManager.isEnabled ? L.t("settings.serviceActive") : L.t("settings.serviceInactive"))
-                            .font(Fonts.ui(11, weight: .semibold))
-                            .foregroundColor(serviceManager.isEnabled ? colors.success : colors.textMuted)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(Capsule().fill((serviceManager.isEnabled ? colors.success : colors.control).opacity(0.22)))
-                    }
-
-                    Toggle(L.t("settings.loginService"), isOn: Binding(
-                        get: { serviceManager.isEnabled },
-                        set: { serviceManager.setEnabled($0) }
-                    ))
-                    .font(Fonts.ui(13))
-                    .foregroundColor(colors.text)
-                    .tint(colors.accent)
-
-                    HStack {
-                        if !serviceManager.statusDetail.isEmpty {
-                            Text(serviceManager.statusDetail)
-                                .font(.system(size: 11.5, design: .monospaced))
+                        // Comportement & déclenchement
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(L.t("settings.behavior"))
+                                .font(Fonts.ui(12.5, weight: .semibold))
                                 .foregroundColor(colors.textMuted)
-                        }
-                        Spacer()
-                        Button(L.t("settings.refreshFinderService")) {
-                            serviceManager.refreshFinderServices()
-                        }
-                        .buttonStyle(FlatPillButtonStyle(colors: colors, primary: false, radius: max(4, r * 0.55)))
-                    }
-                }
-                .padding(14)
-                .background(cardBackground)
 
-                // Qualité par format (pilote la roue et l'estimation de taille)
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(L.t("settings.qualityByFormat"))
-                        .font(Fonts.ui(12.5, weight: .semibold))
-                        .foregroundColor(colors.textMuted)
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(L.t("settings.triggerMode"))
+                                    .font(Fonts.ui(12.5))
+                                    .foregroundColor(colors.text)
+                                Picker("", selection: $store.settings.rightClickTrigger) {
+                                    ForEach(RightClickTrigger.allCases) { trig in
+                                        Text(L.t(trig.labelKey)).tag(trig)
+                                    }
+                                }
+                                .labelsHidden()
+                                .frame(maxWidth: .infinity)
+                            }
 
-                    qualitySliderRow("JPG", value: $store.settings.formatQuality.jpgQuality, range: 40...100, unit: "%")
-                    qualitySliderRow("WEBP", value: $store.settings.formatQuality.webpQuality, range: 40...100, unit: "%")
-                    qualitySliderRow("AVIF", value: $store.settings.formatQuality.avifQuality, range: 30...95, unit: "%")
-                    qualitySliderRow("MP4 (H.264)", value: $store.settings.formatQuality.mp4Quality, range: 35...95, unit: "%")
-                    qualitySliderRow("HEVC (H.265)", value: $store.settings.formatQuality.hevcQuality, range: 35...95, unit: "%")
-                    qualitySliderRow("AV1 / WEBM", value: $store.settings.formatQuality.av1Quality, range: 35...95, unit: "%")
+                            Divider().overlay(colors.border.opacity(0.5))
 
-                    Divider().overlay(colors.border)
-
-                    bitratePickerRow("MP3", value: $store.settings.formatQuality.mp3Bitrate, choices: [128, 192, 256, 320])
-                    bitratePickerRow("M4A (AAC)", value: $store.settings.formatQuality.m4aBitrate, choices: [128, 192, 256, 320])
-                    bitratePickerRow("OPUS", value: $store.settings.formatQuality.opusBitrate, choices: [64, 96, 128, 192])
-                }
-                .padding(14)
-                .background(cardBackground)
-
-                // Détourage HD CoreML (RMBG-1.4, détection auto ~/Modèles IA ou dossier personnalisé + installation auto)
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(L.t("settings.rmbgTitle"))
-                        .font(Fonts.ui(12.5, weight: .semibold))
-                        .foregroundColor(colors.textMuted)
-
-                    Text(L.t("settings.rmbgDesc"))
-                        .font(Fonts.ui(12))
-                        .foregroundColor(colors.textMuted)
-
-                    HStack(spacing: 8) {
-                        Text(L.t("rmbg.folder"))
-                            .font(Fonts.ui(12.5))
-                            .foregroundColor(colors.text)
-                        Text(remover.activeLocationDisplay)
-                            .font(.system(size: 11.5, design: .monospaced))
-                            .foregroundColor(colors.textMuted)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        Spacer()
-                        Button(L.t("btn.choose")) {
-                            let panel = NSOpenPanel()
-                            panel.canChooseDirectories = true
-                            panel.canChooseFiles = false
-                            panel.canCreateDirectories = true
-                            if panel.runModal() == .OK, let u = panel.url {
-                                store.settings.modelsFolderPath = u.path
+                            HStack {
+                                Text(L.t("settings.presence"))
+                                    .font(Fonts.ui(12.5))
+                                    .foregroundColor(colors.text)
+                                Spacer()
+                                segmentedRow(
+                                    items: PresenceMode.allCases,
+                                    selected: store.settings.presenceMode,
+                                    title: { L.t($0.labelKey) },
+                                    accentActive: true
+                                ) {
+                                    store.settings.presenceMode = $0
+                                }
                             }
                         }
-                        .buttonStyle(FlatPillButtonStyle(colors: colors, primary: false, radius: max(4, r * 0.55)))
-                        Button(L.t("rmbg.openFolder")) {
-                            let dir = remover.detectedModelURL?.deletingLastPathComponent() ?? remover.modelsDirectory
-                            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                            NSWorkspace.shared.open(dir)
-                        }
-                        .buttonStyle(FlatPillButtonStyle(colors: colors, primary: false, radius: max(4, r * 0.55)))
-                        Button(L.t("rmbg.detect")) {
-                            remover.refreshState()
-                        }
-                        .buttonStyle(FlatPillButtonStyle(colors: colors, primary: false, radius: max(4, r * 0.55)))
-                    }
+                        .padding(14)
+                        .background(cardBackground)
 
-                    Divider().overlay(colors.border.opacity(0.5))
-
-                    HStack {
-                        switch remover.state {
-                        case .ready:
-                            Text("\(L.t("settings.available")) · \(remover.installedSizeText)")
-                                .font(Fonts.ui(12, weight: .semibold))
-                                .foregroundColor(colors.success)
-                            Spacer()
-                            Button(L.t("rmbg.removeBtn")) {
-                                remover.removeInstalledModel()
+                        // Service système
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Text(L.t("settings.systemService"))
+                                    .font(Fonts.ui(12.5, weight: .semibold))
+                                    .foregroundColor(colors.textMuted)
+                                Spacer()
+                                Text(serviceManager.isEnabled ? L.t("settings.serviceActive") : L.t("settings.serviceInactive"))
+                                    .font(Fonts.ui(11, weight: .semibold))
+                                    .foregroundColor(serviceManager.isEnabled ? colors.success : colors.textMuted)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(Capsule().fill((serviceManager.isEnabled ? colors.success : colors.control).opacity(0.22)))
                             }
-                            .buttonStyle(FlatPillButtonStyle(colors: colors, primary: false, radius: max(4, r * 0.55)))
-                        case .downloading(let p):
-                            ProgressView(value: p)
+
+                            HStack {
+                                Text(L.t("settings.loginService"))
+                                    .font(Fonts.ui(12.5))
+                                    .foregroundColor(colors.text)
+                                Spacer()
+                                Toggle("", isOn: Binding(
+                                    get: { serviceManager.isEnabled },
+                                    set: { serviceManager.setEnabled($0) }
+                                ))
+                                .labelsHidden()
+                                .toggleStyle(.switch)
                                 .tint(colors.accent)
-                            Text("\(Int(p * 100)) %")
-                                .font(.system(size: 11.5, design: .monospaced))
+                            }
+
+                            HStack {
+                                if !serviceManager.statusDetail.isEmpty {
+                                    Text(serviceManager.statusDetail)
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .foregroundColor(colors.textMuted)
+                                }
+                                Spacer()
+                                Button(L.t("settings.refreshFinderService")) {
+                                    serviceManager.refreshFinderServices()
+                                }
+                                .buttonStyle(FlatPillButtonStyle(colors: colors, primary: false, radius: max(4, r * 0.55)))
+                            }
+                        }
+                        .padding(14)
+                        .background(cardBackground)
+
+                        // Moteurs locaux détectés
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(L.t("settings.engines"))
+                                .font(Fonts.ui(12.5, weight: .semibold))
                                 .foregroundColor(colors.textMuted)
-                        case .compiling:
-                            ProgressView().controlSize(.small)
-                            Text(L.t("rmbg.compiling"))
-                                .font(Fonts.ui(12))
+
+                            engineRow(L.t("settings.ffmpeg"), available: ConversionEngine.ffmpegURL != nil)
+                            engineRow(L.t("settings.dng"), available: ConversionEngine.dngConverterURL != nil)
+                        }
+                        .padding(14)
+                        .background(cardBackground)
+                    }
+                    .frame(maxWidth: .infinity)
+
+                    // Colonne droite : Qualité par format, Détourage HD, Mises à jour
+                    VStack(alignment: .leading, spacing: 12) {
+                        // Qualité par format
+                        VStack(alignment: .leading, spacing: 9) {
+                            Text(L.t("settings.qualityByFormat"))
+                                .font(Fonts.ui(12.5, weight: .semibold))
                                 .foregroundColor(colors.textMuted)
-                            Spacer()
-                        case .notInstalled, .failed:
-                            if case .failed(let msg) = remover.state {
-                                Text(msg)
-                                    .font(Fonts.ui(11.5))
-                                    .foregroundColor(colors.danger)
-                                    .lineLimit(1)
-                            } else {
-                                Text(L.t("rmbg.notInstalled"))
+
+                            qualitySliderRow("JPG", value: $store.settings.formatQuality.jpgQuality, range: 40...100, unit: "%")
+                            qualitySliderRow("WEBP", value: $store.settings.formatQuality.webpQuality, range: 40...100, unit: "%")
+                            qualitySliderRow("AVIF", value: $store.settings.formatQuality.avifQuality, range: 30...95, unit: "%")
+                            qualitySliderRow("MP4 (H.264)", value: $store.settings.formatQuality.mp4Quality, range: 35...95, unit: "%")
+                            qualitySliderRow("HEVC (H.265)", value: $store.settings.formatQuality.hevcQuality, range: 35...95, unit: "%")
+                            qualitySliderRow("AV1 / WEBM", value: $store.settings.formatQuality.av1Quality, range: 35...95, unit: "%")
+
+                            Divider().overlay(colors.border.opacity(0.5))
+
+                            bitratePickerRow("MP3", value: $store.settings.formatQuality.mp3Bitrate, choices: [128, 192, 256, 320])
+                            bitratePickerRow("M4A (AAC)", value: $store.settings.formatQuality.m4aBitrate, choices: [128, 192, 256, 320])
+                            bitratePickerRow("OPUS", value: $store.settings.formatQuality.opusBitrate, choices: [64, 96, 128, 192])
+                        }
+                        .padding(14)
+                        .background(cardBackground)
+
+                        // Détourage HD CoreML (RMBG-1.4)
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(L.t("settings.rmbgTitle"))
+                                .font(Fonts.ui(12.5, weight: .semibold))
+                                .foregroundColor(colors.textMuted)
+
+                            Text(L.t("settings.rmbgDesc"))
+                                .font(Fonts.ui(11.5))
+                                .foregroundColor(colors.textMuted)
+
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    Text(L.t("rmbg.folder"))
+                                        .font(Fonts.ui(12))
+                                        .foregroundColor(colors.text)
+                                    Spacer()
+                                    Text(remover.activeLocationDisplay)
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .foregroundColor(colors.textMuted)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                }
+                                HStack(spacing: 6) {
+                                    Button(L.t("btn.choose")) {
+                                        let panel = NSOpenPanel()
+                                        panel.canChooseDirectories = true
+                                        panel.canChooseFiles = false
+                                        panel.canCreateDirectories = true
+                                        if panel.runModal() == .OK, let u = panel.url {
+                                            store.settings.modelsFolderPath = u.path
+                                        }
+                                    }
+                                    .buttonStyle(FlatPillButtonStyle(colors: colors, primary: false, radius: max(4, r * 0.55)))
+                                    Button(L.t("rmbg.openFolder")) {
+                                        let dir = remover.detectedModelURL?.deletingLastPathComponent() ?? remover.modelsDirectory
+                                        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                                        NSWorkspace.shared.open(dir)
+                                    }
+                                    .buttonStyle(FlatPillButtonStyle(colors: colors, primary: false, radius: max(4, r * 0.55)))
+                                    Button(L.t("rmbg.detect")) {
+                                        remover.refreshState()
+                                    }
+                                    .buttonStyle(FlatPillButtonStyle(colors: colors, primary: false, radius: max(4, r * 0.55)))
+                                    Spacer()
+                                }
+                            }
+
+                            Divider().overlay(colors.border.opacity(0.5))
+
+                            HStack {
+                                switch remover.state {
+                                case .ready:
+                                    Text("\(L.t("settings.available")) · \(remover.installedSizeText)")
+                                        .font(Fonts.ui(12, weight: .semibold))
+                                        .foregroundColor(colors.success)
+                                    Spacer()
+                                    Button(L.t("rmbg.removeBtn")) {
+                                        remover.removeInstalledModel()
+                                    }
+                                    .buttonStyle(FlatPillButtonStyle(colors: colors, primary: false, radius: max(4, r * 0.55)))
+                                case .downloading(let p):
+                                    ProgressView(value: p)
+                                        .tint(colors.accent)
+                                    Text("\(Int(p * 100)) %")
+                                        .font(.system(size: 11.5, design: .monospaced))
+                                        .foregroundColor(colors.textMuted)
+                                case .compiling:
+                                    ProgressView().controlSize(.small)
+                                    Text(L.t("rmbg.compiling"))
+                                        .font(Fonts.ui(12))
+                                        .foregroundColor(colors.textMuted)
+                                    Spacer()
+                                case .notInstalled, .failed:
+                                    if case .failed(let msg) = remover.state {
+                                        Text(msg)
+                                            .font(Fonts.ui(11.5))
+                                            .foregroundColor(colors.danger)
+                                            .lineLimit(1)
+                                    } else {
+                                        Text(L.t("rmbg.notInstalled"))
+                                            .font(Fonts.ui(12))
+                                            .foregroundColor(colors.textMuted)
+                                    }
+                                    Spacer()
+                                    Button(L.t("rmbg.downloadBtn")) {
+                                        Task { try? await remover.downloadAndCompileModel() }
+                                    }
+                                    .buttonStyle(FlatPillButtonStyle(colors: colors, primary: true, radius: max(4, r * 0.55)))
+                                }
+                            }
+                        }
+                        .padding(14)
+                        .background(cardBackground)
+
+                        // Mises à jour automatiques
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(L.t("upd.title"))
+                                .font(Fonts.ui(12.5, weight: .semibold))
+                                .foregroundColor(colors.textMuted)
+
+                            HStack {
+                                Text(L.t("upd.auto"))
+                                    .font(Fonts.ui(12.5))
+                                    .foregroundColor(colors.text)
+                                Spacer()
+                                Toggle("", isOn: $store.settings.autoUpdate)
+                                    .labelsHidden()
+                                    .toggleStyle(.switch)
+                                    .tint(colors.accent)
+                            }
+
+                            HStack {
+                                Text(updaterStatusText)
                                     .font(Fonts.ui(12))
                                     .foregroundColor(colors.textMuted)
+                                Spacer()
+                                if case .available = updater.state {
+                                    Button(L.t("upd.install")) {
+                                        Task { await updater.install() }
+                                    }
+                                    .buttonStyle(FlatPillButtonStyle(colors: colors, primary: true, radius: max(4, r * 0.55)))
+                                } else {
+                                    Button(L.t("upd.check")) {
+                                        Task { await updater.check() }
+                                    }
+                                    .buttonStyle(FlatPillButtonStyle(colors: colors, primary: false, radius: max(4, r * 0.55)))
+                                }
                             }
-                            Spacer()
-                            Button(L.t("rmbg.downloadBtn")) {
-                                Task { try? await remover.downloadAndCompileModel() }
-                            }
-                            .buttonStyle(FlatPillButtonStyle(colors: colors, primary: true, radius: max(4, r * 0.55)))
                         }
+                        .padding(14)
+                        .background(cardBackground)
                     }
+                    .frame(maxWidth: .infinity)
                 }
-                .padding(14)
-                .background(cardBackground)
-
-                // Moteurs locaux détectés
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(L.t("settings.engines"))
-                        .font(Fonts.ui(12.5, weight: .semibold))
-                        .foregroundColor(colors.textMuted)
-
-                    engineRow(L.t("settings.ffmpeg"), available: ConversionEngine.ffmpegURL != nil)
-                    engineRow(L.t("settings.dng"), available: ConversionEngine.dngConverterURL != nil)
-                }
-                .padding(14)
-                .background(cardBackground)
-
-                // Mises à jour automatiques (règle Socle)
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(L.t("upd.title"))
-                        .font(Fonts.ui(12.5, weight: .semibold))
-                        .foregroundColor(colors.textMuted)
-
-                    Toggle(L.t("upd.auto"), isOn: $store.settings.autoUpdate)
-                        .font(Fonts.ui(13))
-                        .foregroundColor(colors.text)
-                        .tint(colors.accent)
-
-                    HStack {
-                        Text(updaterStatusText)
-                            .font(Fonts.ui(12))
-                            .foregroundColor(colors.textMuted)
-                        Spacer()
-                        if case .available = updater.state {
-                            Button(L.t("upd.install")) {
-                                Task { await updater.install() }
-                            }
-                            .buttonStyle(FlatPillButtonStyle(colors: colors, primary: true, radius: max(4, r * 0.55)))
-                        } else {
-                            Button(L.t("upd.check")) {
-                                Task { await updater.check() }
-                            }
-                            .buttonStyle(FlatPillButtonStyle(colors: colors, primary: false, radius: max(4, r * 0.55)))
-                        }
-                    }
-                }
-                .padding(14)
-                .background(cardBackground)
             }
         }
     }
