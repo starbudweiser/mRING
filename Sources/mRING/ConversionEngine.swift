@@ -36,7 +36,16 @@ struct ConversionJobProgress: Sendable {
 final class ConversionEngine {
     static let shared = ConversionEngine()
 
-    private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
+    private let ciContext = CIContext(options: [
+        .useSoftwareRenderer: false,
+        .cacheIntermediates: false
+    ])
+
+    /// Cache statique des UTType encodables nativement par ImageIO (évite le double décodage WebP/AVIF).
+    private static let supportedImageDestinations: Set<String> = {
+        let list = (CGImageDestinationCopyTypeIdentifiers() as? [String]) ?? []
+        return Set(list)
+    }()
 
     static var ffmpegURL: URL? {
         let candidates = [
@@ -317,9 +326,13 @@ final class ConversionEngine {
             break
         }
 
-        // Conversion par fichier avec parallélisme borné (max 4 workers pour préserver la RAM)
+        // Parallélisme adaptatif avec file glissante (aucun cœur inactif) :
+        // - Images/Audio : jusqu'à 8 workers (multi-cœur CPU)
+        // - Vidéo : max 2 workers (Media Engine VideoToolbox partagé, zéro pic RAM)
         let total = urls.count
-        let maxWorkers = min(4, max(2, ProcessInfo.processInfo.activeProcessorCount / 2))
+        let isHeavyVideo = (op == .videoMP4 || op == .videoHEVC || op == .videoAV1 || op == .videoWEBM || op == .videoProRes || op == .videoUnder25MB || op == .videoGIF)
+        let cores = ProcessInfo.processInfo.activeProcessorCount
+        let maxWorkers = max(1, isHeavyVideo ? min(2, total) : min(8, max(2, cores - 2), total))
         var records: [ConversionRecord] = []
         var completed = 0
         var lastError: String?
@@ -333,37 +346,57 @@ final class ConversionEngine {
             isError: false
         ))
 
-        // Traitement par vagues bornées
-        var idx = 0
-        while idx < total {
-            let end = min(idx + maxWorkers, total)
-            let batch = Array(urls[idx..<end])
-            await withTaskGroup(of: Result<ConversionRecord, Error>.self) { group in
-                for url in batch {
-                    group.addTask {
-                        do {
-                            let rec = try await self.convertSingle(
-                                url: url,
-                                operation: op,
-                                quality: quality,
-                                maxWidth: maxWidth,
-                                bitrateKbps: bitrate,
-                                extraTag: extraTag
-                            )
-                            return .success(rec)
-                        } catch {
-                            return .failure(error)
-                        }
+        let singleProgress: (@Sendable (Double) -> Void)?
+        if total == 1 {
+            let petalTitle = petal.title
+            let convertingText = L.t("wheel.converting")
+            singleProgress = { frac in
+                onProgress(ConversionJobProgress(
+                    title: "\(petalTitle) · \(batchLabel)",
+                    subtitle: convertingText,
+                    fraction: max(0.05, min(0.98, frac)),
+                    isDone: false,
+                    isError: false
+                ))
+            }
+        } else {
+            singleProgress = nil
+        }
+
+        await withTaskGroup(of: Result<ConversionRecord, Error>.self) { group in
+            var nextIdx = 0
+            func enqueueNext() {
+                guard nextIdx < total else { return }
+                let fileURL = urls[nextIdx]
+                nextIdx += 1
+                group.addTask {
+                    do {
+                        let rec = try await self.convertSingle(
+                            url: fileURL,
+                            operation: op,
+                            quality: quality,
+                            maxWidth: maxWidth,
+                            bitrateKbps: bitrate,
+                            extraTag: extraTag,
+                            onFraction: singleProgress
+                        )
+                        return .success(rec)
+                    } catch {
+                        return .failure(error)
                     }
                 }
-                for await res in group {
-                    completed += 1
-                    switch res {
-                    case .success(let rec):
-                        records.append(rec)
-                    case .failure(let err):
-                        lastError = err.localizedDescription
-                    }
+            }
+
+            for _ in 0..<maxWorkers { enqueueNext() }
+            for await res in group {
+                completed += 1
+                switch res {
+                case .success(let rec):
+                    records.append(rec)
+                case .failure(let err):
+                    lastError = err.localizedDescription
+                }
+                if total > 1 {
                     let frac = Double(completed) / Double(total)
                     onProgress(ConversionJobProgress(
                         title: "\(petal.title) (\(completed)/\(total))",
@@ -373,8 +406,8 @@ final class ConversionEngine {
                         isError: lastError != nil && records.isEmpty
                     ))
                 }
+                enqueueNext()
             }
-            idx = end
         }
 
         if let err = lastError, records.isEmpty {
@@ -400,7 +433,8 @@ final class ConversionEngine {
         quality: Double,
         maxWidth: Int?,
         bitrateKbps: Int,
-        extraTag: String?
+        extraTag: String?,
+        onFraction: (@Sendable (Double) -> Void)? = nil
     ) async throws -> ConversionRecord {
         let start = Date()
         let inBytes = FileTypeDetector.totalBytes(for: [url])
@@ -469,24 +503,24 @@ final class ConversionEngine {
             outURL = try await convertRawToDNG(url: url, mode: extraTag ?? "lossless")
             formatLabel = "DNG"
         case .videoMP4:
-            outURL = try await convertVideoFFmpeg(url: url, codec: "h264_videotoolbox", ext: "mp4", maxWidth: maxWidth, targetMB: nil, qualityPercent: Int(round(quality * 100)))
+            outURL = try await convertVideoFFmpeg(url: url, codec: "h264_videotoolbox", ext: "mp4", maxWidth: maxWidth, targetMB: nil, qualityPercent: Int(round(quality * 100)), onFraction: onFraction)
             formatLabel = "MP4"
         case .videoHEVC:
-            outURL = try await convertVideoFFmpeg(url: url, codec: "hevc_videotoolbox", ext: "mp4", maxWidth: maxWidth, targetMB: nil, qualityPercent: Int(round(quality * 100)))
+            outURL = try await convertVideoFFmpeg(url: url, codec: "hevc_videotoolbox", ext: "mp4", maxWidth: maxWidth, targetMB: nil, qualityPercent: Int(round(quality * 100)), onFraction: onFraction)
             formatLabel = "HEVC"
         case .videoAV1:
-            outURL = try await convertVideoAV1OrWebM(url: url, isAV1: true, maxWidth: maxWidth, qualityPercent: Int(round(quality * 100)))
+            outURL = try await convertVideoAV1OrWebM(url: url, isAV1: true, maxWidth: maxWidth, qualityPercent: Int(round(quality * 100)), onFraction: onFraction)
             formatLabel = "AV1"
         case .videoWEBM:
-            outURL = try await convertVideoAV1OrWebM(url: url, isAV1: false, maxWidth: maxWidth, qualityPercent: Int(round(quality * 100)))
+            outURL = try await convertVideoAV1OrWebM(url: url, isAV1: false, maxWidth: maxWidth, qualityPercent: Int(round(quality * 100)), onFraction: onFraction)
             formatLabel = "WEBM"
         case .videoProRes:
             let profile = (extraTag == "lt") ? "1" : "0"
-            outURL = try await convertVideoProRes(url: url, profile: profile)
+            outURL = try await convertVideoProRes(url: url, profile: profile, onFraction: onFraction)
             formatLabel = "ProRes"
         case .videoUnder25MB:
             let mb = Double(extraTag ?? "25") ?? 25.0
-            outURL = try await convertVideoFFmpeg(url: url, codec: "hevc_videotoolbox", ext: "mp4", maxWidth: maxWidth ?? 1280, targetMB: mb, qualityPercent: 65)
+            outURL = try await convertVideoFFmpeg(url: url, codec: "hevc_videotoolbox", ext: "mp4", maxWidth: maxWidth ?? 1280, targetMB: mb, qualityPercent: 65, onFraction: onFraction)
             formatLabel = "< \(Int(mb)) Mo"
         case .videoGIF:
             outURL = try await convertVideoGIF(url: url, maxWidth: maxWidth ?? 720)
@@ -582,7 +616,8 @@ final class ConversionEngine {
                 }
                 cgImage = rendered
             } else {
-                guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else {
+                let srcOpts: [CFString: Any] = [kCGImageSourceShouldCache: false]
+                guard let src = CGImageSourceCreateWithURL(url as CFURL, srcOpts as CFDictionary) else {
                     throw ConversionError.unreadableSource(url.lastPathComponent)
                 }
                 if !stripMeta, let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] {
@@ -595,14 +630,16 @@ final class ConversionEngine {
                     let opts: [CFString: Any] = [
                         kCGImageSourceCreateThumbnailFromImageAlways: true,
                         kCGImageSourceCreateThumbnailWithTransform: true,
-                        kCGImageSourceThumbnailMaxPixelSize: mw
+                        kCGImageSourceThumbnailMaxPixelSize: mw,
+                        kCGImageSourceShouldCacheImmediately: false
                     ]
                     guard let thumb = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else {
                         throw ConversionError.unreadableSource(url.lastPathComponent)
                     }
                     cgImage = thumb
                 } else {
-                    guard let full = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
+                    let decodeOpts: [CFString: Any] = [kCGImageSourceShouldCache: false]
+                    guard let full = CGImageSourceCreateImageAtIndex(src, 0, decodeOpts as CFDictionary) else {
                         throw ConversionError.unreadableSource(url.lastPathComponent)
                     }
                     cgImage = full
@@ -625,24 +662,25 @@ final class ConversionEngine {
     }
 
     private func convertImageWebPOrAVIF(url: URL, ext: String, quality: Double, maxWidth: Int?) async throws -> URL {
-        // Essai natif ImageIO si le système supporte l'encodeur (macOS 14+ supporte AVIF/WebP selon codecs)
-        if let ut = UTType(filenameExtension: ext) {
+        // Fast-path : évite tout double décodage si ImageIO ne sait pas encoder ce format (ex. WebP sur macOS)
+        if let ut = UTType(filenameExtension: ext),
+           Self.supportedImageDestinations.contains(ut.identifier) {
             if let nativeOut = try? convertImageNative(url: url, utType: ut, ext: ext, quality: quality, maxWidth: maxWidth, stripMeta: false, stripGPSOnly: false, bitDepth16: false, colorSpace: nil) {
                 return nativeOut
             }
         }
         guard let ffmpeg = Self.ffmpegURL else { throw ConversionError.missingFFmpeg }
         let outURL = Self.uniqueOutputURL(near: url, ext: ext)
-        var args = ["-y", "-i", url.path]
+        var args = ["-y", "-threads", "0", "-i", url.path]
         if let mw = maxWidth {
-            args += ["-vf", "scale='min(\(mw),iw)':-2"]
+            args += ["-vf", "scale='min(\(mw),iw)':-2:flags=lanczos"]
         }
         if ext == "webp" {
             let q = Int((quality * 100).rounded())
-            args += ["-c:v", "libwebp", "-quality", "\(q)", outURL.path]
+            args += ["-c:v", "libwebp", "-quality", "\(q)", "-compression_level", "4", "-method", "4", outURL.path]
         } else {
             let crf = max(12, min(48, Int(((1.0 - quality) * 50).rounded())))
-            args += ["-c:v", "libaom-av1", "-still-picture", "1", "-crf", "\(crf)", outURL.path]
+            args += ["-c:v", "libaom-av1", "-still-picture", "1", "-cpu-used", "6", "-crf", "\(crf)", "-row-mt", "1", outURL.path]
         }
         try await runProcess(executable: ffmpeg, arguments: args)
         return outURL
@@ -705,19 +743,28 @@ final class ConversionEngine {
         return outURL
     }
 
-    private func convertVideoFFmpeg(url: URL, codec: String, ext: String, maxWidth: Int?, targetMB: Double?, qualityPercent: Int = 68) async throws -> URL {
+    private func convertVideoFFmpeg(
+        url: URL,
+        codec: String,
+        ext: String,
+        maxWidth: Int?,
+        targetMB: Double?,
+        qualityPercent: Int = 68,
+        onFraction: (@Sendable (Double) -> Void)? = nil
+    ) async throws -> URL {
         guard let ffmpeg = Self.ffmpegURL else { throw ConversionError.missingFFmpeg }
         let outURL = Self.uniqueOutputURL(near: url, ext: ext)
-        var args = ["-y", "-i", url.path]
+        let asset = AVURLAsset(url: url)
+        let durationSec = max(0.5, (try? await asset.load(.duration).seconds) ?? 30.0)
+
+        var args = ["-y", "-hwaccel", "videotoolbox", "-i", url.path]
         if let mw = maxWidth {
             args += ["-vf", "scale='min(\(mw),iw)':-2"]
         }
-        args += ["-c:v", codec]
+        args += ["-c:v", codec, "-allow_sw", "1", "-realtime", "false"]
 
         if let targetMB {
-            let asset = AVURLAsset(url: url)
-            let dur = (try? await asset.load(.duration).seconds) ?? 30.0
-            let safeDur = max(1.0, dur)
+            let safeDur = max(1.0, durationSec)
             let totalKbps = Int((targetMB * 8192.0 * 0.90) / safeDur)
             let videoKbps = max(350, totalKbps - 128)
             args += ["-b:v", "\(videoKbps)k", "-maxrate", "\(Int(Double(videoKbps) * 1.2))k", "-bufsize", "\(videoKbps * 2)k"]
@@ -729,25 +776,34 @@ final class ConversionEngine {
             args += ["-tag:v", "hvc1"]
         }
         args += ["-c:a", "aac_at", "-b:a", "128k", "-movflags", "+faststart", outURL.path]
-        try await runProcess(executable: ffmpeg, arguments: args)
+        try await runFFmpegWithProgress(ffmpeg: ffmpeg, arguments: args, durationSec: durationSec, onFraction: onFraction)
         return outURL
     }
 
-    private func convertVideoAV1OrWebM(url: URL, isAV1: Bool, maxWidth: Int?, qualityPercent: Int) async throws -> URL {
+    private func convertVideoAV1OrWebM(
+        url: URL,
+        isAV1: Bool,
+        maxWidth: Int?,
+        qualityPercent: Int,
+        onFraction: (@Sendable (Double) -> Void)? = nil
+    ) async throws -> URL {
         guard let ffmpeg = Self.ffmpegURL else { throw ConversionError.missingFFmpeg }
         let ext = isAV1 ? "mp4" : "webm"
         let outURL = Self.uniqueOutputURL(near: url, suffix: isAV1 ? "_av1" : "", ext: ext)
-        var args = ["-y", "-i", url.path]
+        let asset = AVURLAsset(url: url)
+        let durationSec = max(0.5, (try? await asset.load(.duration).seconds) ?? 30.0)
+
+        var args = ["-y", "-hwaccel", "videotoolbox", "-threads", "0", "-i", url.path]
         if let mw = maxWidth {
             args += ["-vf", "scale='min(\(mw),iw)':-2"]
         }
         let crf = max(18, min(46, Int(round(52.0 - (Double(qualityPercent) / 100.0) * 32.0))))
         if isAV1 {
-            args += ["-c:v", "libsvtav1", "-crf", "\(crf)", "-preset", "6", "-c:a", "aac_at", "-b:a", "128k", "-movflags", "+faststart", outURL.path]
+            args += ["-c:v", "libsvtav1", "-crf", "\(crf)", "-preset", "8", "-c:a", "aac_at", "-b:a", "128k", "-movflags", "+faststart", outURL.path]
         } else {
-            args += ["-c:v", "libvpx-vp9", "-crf", "\(crf)", "-b:v", "0", "-row-mt", "1", "-c:a", "libopus", "-b:a", "128k", outURL.path]
+            args += ["-c:v", "libvpx-vp9", "-crf", "\(crf)", "-b:v", "0", "-deadline", "good", "-cpu-used", "4", "-row-mt", "1", "-c:a", "libopus", "-b:a", "128k", outURL.path]
         }
-        try await runProcess(executable: ffmpeg, arguments: args)
+        try await runFFmpegWithProgress(ffmpeg: ffmpeg, arguments: args, durationSec: durationSec, onFraction: onFraction)
         return outURL
     }
 
@@ -897,24 +953,43 @@ final class ConversionEngine {
         }
     }
 
-    /// Upload anonyme gratuit sur gofile.io (après confirmation utilisateur) et retourne l'URL publique.
+    /// Upload anonyme en streaming disque sur gofile.io (RAM constante < 4 Mo, nom nettoyé contre injection MIME).
     private func uploadToGofile(fileURL: URL) async throws -> String {
         let endpoint = URL(string: "https://upload.gofile.io/uploadfile")!
         let boundary = "Boundary-\(UUID().uuidString)"
         var req = URLRequest(url: endpoint)
         req.httpMethod = "POST"
         req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-        req.timeoutInterval = 120
+        req.timeoutInterval = 300
 
-        let fileData = try Data(contentsOf: fileURL)
-        var body = Data()
-        body.append("--\(boundary)\r\n".data(using: .utf8)!)
-        body.append("Content-Disposition: form-data; name=\"file\"; filename=\"\(fileURL.lastPathComponent)\"\r\n".data(using: .utf8)!)
-        body.append("Content-Type: application/octet-stream\r\n\r\n".data(using: .utf8)!)
-        body.append(fileData)
-        body.append("\r\n--\(boundary)--\r\n".data(using: .utf8)!)
+        let safeName = fileURL.lastPathComponent
+            .replacingOccurrences(of: "\"", with: "_")
+            .replacingOccurrences(of: "\r", with: "")
+            .replacingOccurrences(of: "\n", with: "")
 
-        let (data, response) = try await URLSession.shared.upload(for: req, from: body)
+        let tmpBody = FileManager.default.temporaryDirectory.appendingPathComponent("mring_gofile_\(UUID().uuidString).tmp")
+        defer { try? FileManager.default.removeItem(at: tmpBody) }
+
+        FileManager.default.createFile(atPath: tmpBody.path, contents: nil)
+        let writer = try FileHandle(forWritingTo: tmpBody)
+        let reader = try FileHandle(forReadingFrom: fileURL)
+        defer {
+            try? writer.close()
+            try? reader.close()
+        }
+
+        writer.write("--\(boundary)\r\n".data(using: .utf8)!)
+        writer.write("Content-Disposition: form-data; name=\"file\"; filename=\"\(safeName)\"\r\n".data(using: .utf8)!)
+        writer.write("Content-Type: application/octet-stream\r\n\r\n".data(using: .utf8)!)
+        while true {
+            let chunk = reader.readData(ofLength: 512 * 1024)
+            if chunk.isEmpty { break }
+            writer.write(chunk)
+        }
+        writer.write("\r\n--\(boundary)--\r\n".data(using: .utf8)!)
+        try writer.close()
+
+        let (data, response) = try await URLSession.shared.upload(for: req, fromFile: tmpBody)
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
             throw ConversionError.processFailed("Envoi Gofile refusé.")
         }
@@ -926,11 +1001,13 @@ final class ConversionEngine {
         return page
     }
 
-    private func convertVideoProRes(url: URL, profile: String) async throws -> URL {
+    private func convertVideoProRes(url: URL, profile: String, onFraction: (@Sendable (Double) -> Void)? = nil) async throws -> URL {
         guard let ffmpeg = Self.ffmpegURL else { throw ConversionError.missingFFmpeg }
         let outURL = Self.uniqueOutputURL(near: url, suffix: "_prores", ext: "mov")
-        let args = ["-y", "-i", url.path, "-c:v", "prores_videotoolbox", "-profile:v", profile, "-c:a", "pcm_s16le", outURL.path]
-        try await runProcess(executable: ffmpeg, arguments: args)
+        let asset = AVURLAsset(url: url)
+        let durationSec = max(0.5, (try? await asset.load(.duration).seconds) ?? 30.0)
+        let args = ["-y", "-hwaccel", "videotoolbox", "-i", url.path, "-c:v", "prores_videotoolbox", "-profile:v", profile, "-c:a", "pcm_s16le", outURL.path]
+        try await runFFmpegWithProgress(ffmpeg: ffmpeg, arguments: args, durationSec: durationSec, onFraction: onFraction)
         return outURL
     }
 
@@ -1040,7 +1117,91 @@ final class ConversionEngine {
         return outURL
     }
 
-    /// Exécution sécurisée sans shell (zéro injection possible).
+    /// Exécution FFmpeg avec suivi temps réel (`-progress pipe:1`, 0 deadlock sur stderr).
+    private func runFFmpegWithProgress(
+        ffmpeg: URL,
+        arguments: [String],
+        durationSec: Double,
+        onFraction: (@Sendable (Double) -> Void)?
+    ) async throws {
+        guard let onFraction else {
+            try await runProcess(executable: ffmpeg, arguments: arguments)
+            return
+        }
+        let fullArgs = ["-nostats", "-progress", "pipe:1"] + arguments
+        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let proc = Process()
+                proc.executableURL = ffmpeg
+                proc.arguments = fullArgs
+                let outPipe = Pipe()
+                let errPipe = Pipe()
+                proc.standardOutput = outPipe
+                proc.standardError = errPipe
+
+                // Drain stderr en parallèle (empêche tout deadlock si stderr > 64 Ko)
+                var errData = Data()
+                let errLock = NSLock()
+                errPipe.fileHandleForReading.readabilityHandler = { h in
+                    let chunk = h.availableData
+                    if chunk.isEmpty {
+                        h.readabilityHandler = nil
+                        return
+                    }
+                    errLock.lock()
+                    if errData.count < 64 * 1024 { errData.append(chunk) }
+                    errLock.unlock()
+                }
+
+                // Parse `out_time_us=` en streaming pour mettre à jour la barre de progression en temps réel
+                var outBuf = ""
+                let totalUs = max(1.0, durationSec * 1_000_000.0)
+                var lastReport = CFAbsoluteTimeGetCurrent()
+                outPipe.fileHandleForReading.readabilityHandler = { h in
+                    let chunk = h.availableData
+                    if chunk.isEmpty {
+                        h.readabilityHandler = nil
+                        return
+                    }
+                    guard let s = String(data: chunk, encoding: .utf8) else { return }
+                    outBuf.append(s)
+                    while let nl = outBuf.firstIndex(of: "\n") {
+                        let line = String(outBuf[..<nl])
+                        outBuf.removeSubrange(...nl)
+                        if line.hasPrefix("out_time_us="),
+                           let us = Double(line.dropFirst("out_time_us=".count)), us > 0 {
+                            let now = CFAbsoluteTimeGetCurrent()
+                            if now - lastReport >= 0.12 {
+                                lastReport = now
+                                onFraction(min(0.98, max(0.05, us / totalUs)))
+                            }
+                        }
+                    }
+                }
+
+                do {
+                    try proc.run()
+                    proc.waitUntilExit()
+                    outPipe.fileHandleForReading.readabilityHandler = nil
+                    errPipe.fileHandleForReading.readabilityHandler = nil
+                    if proc.terminationStatus == 0 {
+                        cont.resume()
+                    } else {
+                        errLock.lock()
+                        let msg = String(data: errData, encoding: .utf8)?.split(separator: "\n").last.map(String.init) ?? "Code \(proc.terminationStatus)"
+                        errLock.unlock()
+                        cont.resume(throwing: ConversionError.processFailed(msg))
+                    }
+                } catch {
+                    outPipe.fileHandleForReading.readabilityHandler = nil
+                    errPipe.fileHandleForReading.readabilityHandler = nil
+                    cont.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    /// Exécution sécurisée sans shell (zéro injection possible, drain asynchrone sans deadlock sur stderr).
     private func runProcess(executable: URL, arguments: [String]) async throws {
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
             DispatchQueue.global(qos: .userInitiated).async {
@@ -1050,17 +1211,34 @@ final class ConversionEngine {
                 let errPipe = Pipe()
                 proc.standardError = errPipe
                 proc.standardOutput = FileHandle.nullDevice
+
+                var errData = Data()
+                let errLock = NSLock()
+                errPipe.fileHandleForReading.readabilityHandler = { h in
+                    let chunk = h.availableData
+                    if chunk.isEmpty {
+                        h.readabilityHandler = nil
+                        return
+                    }
+                    errLock.lock()
+                    if errData.count < 64 * 1024 { errData.append(chunk) }
+                    errLock.unlock()
+                }
+
                 do {
                     try proc.run()
                     proc.waitUntilExit()
+                    errPipe.fileHandleForReading.readabilityHandler = nil
                     if proc.terminationStatus == 0 {
                         cont.resume()
                     } else {
-                        let data = errPipe.fileHandleForReading.readDataToEndOfFile()
-                        let msg = String(data: data, encoding: .utf8)?.split(separator: "\n").last.map(String.init) ?? "Code \(proc.terminationStatus)"
+                        errLock.lock()
+                        let msg = String(data: errData, encoding: .utf8)?.split(separator: "\n").last.map(String.init) ?? "Code \(proc.terminationStatus)"
+                        errLock.unlock()
                         cont.resume(throwing: ConversionError.processFailed(msg))
                     }
                 } catch {
+                    errPipe.fileHandleForReading.readabilityHandler = nil
                     cont.resume(throwing: error)
                 }
             }

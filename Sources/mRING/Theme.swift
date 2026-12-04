@@ -20,12 +20,12 @@ struct SocleColors {
     var border: Color { isDark ? Color.white.opacity(0.10) : Color(hex: 0xD6C9AB) }
     var text: Color { isDark ? Color(hex: 0xF5F5F7) : Color(hex: 0x2B2619) }
     var textMuted: Color { isDark ? Color(hex: 0x98989F) : Color(hex: 0x5C533D) }
-    // Accent bleu système en sombre, orange sable en clair sable
-    var accent: Color { isDark ? Color(hex: 0x0A84FF) : Color(hex: 0xC2641A) }
-    var accentText: Color { isDark ? Color(hex: 0x409CFF) : Color(hex: 0x9E4E10) }
-    var onAccent: Color { .white }
-    var brand: Color { isDark ? Color(hex: 0xFF6B35) : Color(hex: 0xC2641A) }
-    var brandNS: NSColor { isDark ? NSColor(hex: 0xFF6B35) : NSColor(hex: 0xC2641A) }
+    // Accent orange sable (#E78A4E) en sombre avec texte sombre AAA, orange sable profond (#C2641A) en clair sable
+    var accent: Color { isDark ? Color(hex: 0xE78A4E) : Color(hex: 0xC2641A) }
+    var accentText: Color { isDark ? Color(hex: 0xE78A4E) : Color(hex: 0x9E4E10) }
+    var onAccent: Color { isDark ? Color(hex: 0x131316) : .white }
+    var brand: Color { isDark ? Color(hex: 0xE78A4E) : Color(hex: 0xC2641A) }
+    var brandNS: NSColor { isDark ? NSColor(hex: 0xE78A4E) : NSColor(hex: 0xC2641A) }
     var success: Color { isDark ? Color(hex: 0x30D158) : Color(hex: 0x276038) }
     var warning: Color { isDark ? Color(hex: 0xFF9F0A) : Color(hex: 0x764B06) }
     var danger: Color { isDark ? Color(hex: 0xFF453A) : Color(hex: 0x9E2C1B) }
@@ -48,7 +48,7 @@ struct WheelColors {
             return WheelColors(
                 petalBg: NSColor(hex: 0x232327), subBg: NSColor(hex: 0x2C2C31), hubBg: NSColor(hex: 0x1C1C1F),
                 stroke: NSColor(hex: 0x3A3A42), text: NSColor(hex: 0xF5F5F7), textMuted: NSColor(hex: 0x98989F),
-                accent: NSColor(hex: 0x0A84FF), onAccent: .white, estText: NSColor(hex: 0x409CFF)
+                accent: NSColor(hex: 0xE78A4E), onAccent: NSColor(hex: 0x131316), estText: NSColor(hex: 0xE78A4E)
             )
         case (.socle, false):
             return WheelColors(

@@ -5,21 +5,31 @@ final class WatchedFolderManager {
     private var sources: [UUID: DispatchSourceFileSystemObject] = [:]
     private var fileDescriptors: [UUID: Int32] = [:]
     private var knownFiles: [UUID: Set<String>] = [:]
+    private var debounceItems: [UUID: DispatchWorkItem] = [:]
     private let queue = DispatchQueue(label: "fr.stephan.mring.watched", qos: .utility)
 
     var onNewFiles: ((WatchedFolder, [URL]) -> Void)?
 
     func sync(folders: [WatchedFolder]) {
-        stopAll()
-        for folder in folders where folder.enabled {
-            startWatching(folder)
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.stopAllOnQueue()
+            for folder in folders where folder.enabled {
+                self.startWatching(folder)
+            }
         }
     }
 
     func stopAll() {
-        for (_, src) in sources {
-            src.cancel()
+        queue.async { [weak self] in
+            self?.stopAllOnQueue()
         }
+    }
+
+    private func stopAllOnQueue() {
+        for (_, item) in debounceItems { item.cancel() }
+        debounceItems.removeAll()
+        for (_, src) in sources { src.cancel() }
         sources.removeAll()
         fileDescriptors.removeAll()
         knownFiles.removeAll()
@@ -36,9 +46,12 @@ final class WatchedFolderManager {
         let src = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: .write, queue: queue)
         src.setEventHandler { [weak self] in
             guard let self else { return }
-            self.queue.asyncAfter(deadline: .now() + 0.6) {
-                self.scan(folder: folder)
+            self.debounceItems[folder.id]?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                self?.scan(folder: folder)
             }
+            self.debounceItems[folder.id] = work
+            self.queue.asyncAfter(deadline: .now() + 0.7, execute: work)
         }
         src.setCancelHandler {
             close(fd)
@@ -56,9 +69,13 @@ final class WatchedFolderManager {
         guard !added.isEmpty else { return }
         let dirURL = URL(fileURLWithPath: folder.path)
         let matching = added
-            .filter { !$0.hasPrefix(".") && !$0.contains("_mring") }
+            .filter { !$0.hasPrefix(".") && !$0.contains("_mring") && !$0.hasSuffix(".download") && !$0.hasSuffix(".crdownload") && !$0.hasSuffix(".part") }
             .map { dirURL.appendingPathComponent($0) }
-            .filter { FileTypeDetector.mediaKind(for: $0) == folder.sourceKind }
+            .filter { url in
+                guard FileTypeDetector.mediaKind(for: url) == folder.sourceKind else { return false }
+                let sz = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                return sz > 0
+            }
 
         if !matching.isEmpty {
             DispatchQueue.main.async { [weak self] in

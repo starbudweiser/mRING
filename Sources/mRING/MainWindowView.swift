@@ -771,7 +771,7 @@ struct MainWindowView: View {
                     .foregroundColor(colors.text)
 
                 // Apparence
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 11) {
                     Text(L.t("settings.appearance"))
                         .font(Fonts.ui(12.5, weight: .semibold))
                         .foregroundColor(colors.textMuted)
@@ -791,15 +791,26 @@ struct MainWindowView: View {
                         }
                     }
 
-                    Toggle(L.t("look.legible"), isOn: $store.settings.legibleFont)
-                        .font(Fonts.ui(13))
-                        .foregroundColor(colors.text)
-                        .tint(colors.accent)
+                    Divider().overlay(colors.border.opacity(0.5))
 
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(L.t("look.size"))
-                            .font(Fonts.ui(12.5))
+                    HStack {
+                        Text(L.t("look.legible"))
+                            .font(Fonts.ui(13))
                             .foregroundColor(colors.text)
+                        Spacer()
+                        Toggle("", isOn: $store.settings.legibleFont)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .tint(colors.accent)
+                    }
+
+                    Divider().overlay(colors.border.opacity(0.5))
+
+                    HStack {
+                        Text(L.t("look.size"))
+                            .font(Fonts.ui(13))
+                            .foregroundColor(colors.text)
+                        Spacer()
                         let allowed = store.availableZoomLevels()
                         HStack(spacing: 2) {
                             ForEach(InterfaceZoom.levels, id: \.self) { level in
@@ -811,7 +822,9 @@ struct MainWindowView: View {
                                     Text(InterfaceZoom.label(level))
                                         .font(Fonts.ui(12, weight: isOn ? .semibold : .medium))
                                         .foregroundColor(isOn ? colors.onAccent : (fits ? colors.textMuted : colors.textMuted.opacity(0.4)))
-                                        .padding(.horizontal, 11)
+                                        .lineLimit(1)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                        .padding(.horizontal, 10)
                                         .padding(.vertical, 5)
                                         .background(Capsule().fill(isOn ? colors.accent : .clear))
                                         .contentShape(Rectangle())
@@ -829,10 +842,13 @@ struct MainWindowView: View {
                         )
                     }
 
-                    VStack(alignment: .leading, spacing: 6) {
+                    Divider().overlay(colors.border.opacity(0.5))
+
+                    HStack {
                         Text(L.t("settings.progressStyle"))
-                            .font(Fonts.ui(12.5))
+                            .font(Fonts.ui(13))
                             .foregroundColor(colors.text)
+                        Spacer()
                         segmentedRow(
                             items: ProgressDisplayStyle.allCases,
                             selected: store.settings.progressStyle,
@@ -842,6 +858,8 @@ struct MainWindowView: View {
                             store.settings.progressStyle = $0
                         }
                     }
+
+                    Divider().overlay(colors.border.opacity(0.5))
 
                     HStack {
                         Text(L.t("settings.radius"))
@@ -861,7 +879,7 @@ struct MainWindowView: View {
                 .background(cardBackground)
 
                 // Comportement & déclenchement
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 11) {
                     Text(L.t("settings.behavior"))
                         .font(Fonts.ui(12.5, weight: .semibold))
                         .foregroundColor(colors.textMuted)
@@ -877,8 +895,10 @@ struct MainWindowView: View {
                             }
                         }
                         .labelsHidden()
-                        .frame(width: 240)
+                        .frame(width: 340)
                     }
+
+                    Divider().overlay(colors.border.opacity(0.5))
 
                     HStack {
                         Text(L.t("settings.presence"))

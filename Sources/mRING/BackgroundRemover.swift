@@ -28,7 +28,10 @@ final class BackgroundRemover: NSObject, ObservableObject {
 
     @Published private(set) var state: RemoveBgModelState = .notInstalled
 
-    private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
+    private let ciContext = CIContext(options: [
+        .useSoftwareRenderer: false,
+        .cacheIntermediates: false
+    ])
     private var cachedModel: MLModel?
     private let lock = NSLock()
 
