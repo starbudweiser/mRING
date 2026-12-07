@@ -961,6 +961,7 @@ final class WheelOverlayController {
         panel?.orderOut(nil)
         panel = nil
         canvas = nil
+        MemoryRelief.schedule()
     }
 }
 

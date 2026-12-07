@@ -76,6 +76,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             NSApp.terminate(nil)
             return
         }
+        // Essai mémoire : conversions d'image réelles sur une copie, mesure avant / après / après MemoryRelief.
+        if let i = args.firstIndex(of: "--test-relief"), i + 1 < args.count {
+            let src = URL(fileURLWithPath: args[i + 1])
+            Task { @MainActor in
+                let fm = FileManager.default
+                let dir = fm.temporaryDirectory.appendingPathComponent("mring-relief-\(UUID().uuidString)")
+                try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+                let copy = dir.appendingPathComponent(src.lastPathComponent)
+                try? fm.copyItem(at: src, to: copy)
+                func footprint() -> String {
+                    var info = task_vm_info_data_t()
+                    var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+                    _ = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) } }
+                    return "\(info.phys_footprint / 1_048_576) Mo"
+                }
+                print("avant :", footprint())
+                let wanted: Set<ActionOperation> = [.imageJPG, .imagePNG, .imageHEIC, .imageTIFF16, .resizeImage]
+                let settings = AppStore.shared.settings
+                let petals = BuiltinPacks.petals(for: .image, mode: .convert, preferredPackID: settings.activePackID, qualitySettings: settings.formatQuality)
+                    .filter { wanted.contains($0.operation) }
+                for petal in petals { _ = await ConversionEngine.shared.execute(urls: [copy], petal: petal, subPreset: nil) { _ in } }
+                print("après \(petals.count) conversions :", footprint())
+                ConversionEngine.shared.releaseCaches()
+                BackgroundRemover.shared.releaseModel()
+                malloc_zone_pressure_relief(nil, 0)
+                print("après libération :", footprint())
+                try? fm.removeItem(at: dir)
+                exit(0)
+            }
+            return
+        }
         if let capIdx = args.firstIndex(of: "--capture"), capIdx + 1 < args.count {
             let outPath = args[capIdx + 1]
             let isLight = args.contains("light") || args.contains("clair")

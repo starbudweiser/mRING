@@ -41,6 +41,9 @@ final class ConversionEngine {
         .cacheIntermediates: false
     ])
 
+    /// Vide les caches du contexte CoreImage (appelé par MemoryRelief quand plus rien ne tourne).
+    func releaseCaches() { ciContext.clearCaches() }
+
     /// Cache statique des UTType encodables nativement par ImageIO (évite le double décodage WebP/AVIF).
     private static let supportedImageDestinations: Set<String> = {
         let list = (CGImageDestinationCopyTypeIdentifiers() as? [String]) ?? []

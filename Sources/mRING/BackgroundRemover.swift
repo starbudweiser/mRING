@@ -43,6 +43,12 @@ final class BackgroundRemover: NSObject, ObservableObject {
     private var cachedModel: MLModel?
     private let lock = NSLock()
 
+    /// Décharge le modèle et vide les caches ; le prochain détourage le recharge.
+    func releaseModel() {
+        lock.lock(); cachedModel = nil; lock.unlock()
+        ciContext.clearCaches()
+    }
+
     /// Dossier cible pour l'installation automatique : dossier personnalisé si défini,
     /// sinon `~/Modèles IA` s'il existe déjà sur le Mac, sinon `~/Library/Application Support/mRING/Models`.
     var modelsDirectory: URL {

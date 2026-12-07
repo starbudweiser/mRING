@@ -7,7 +7,9 @@ import Foundation
 final class FinderSelectionReader {
     static let shared = FinderSelectionReader()
 
-    private let compiledScript: NSAppleScript? = {
+    /// Compilé seulement au premier double appui d'une touche dans le Finder (seul usage) : compiler charge le moteur
+    /// AppleScript et le dictionnaire du Finder (environ 14 Mo gardés ensuite), inutile pour le clic droit.
+    private lazy var compiledScript: NSAppleScript? = {
         let source = """
         tell application "Finder"
             set sel to selection

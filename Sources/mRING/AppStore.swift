@@ -261,6 +261,7 @@ final class AppStore: ObservableObject {
             await MainActor.run {
                 guard let self else { return }
                 self.activeConversions = max(0, self.activeConversions - 1)
+                if self.activeConversions == 0 { MemoryRelief.schedule() }
                 if !records.isEmpty {
                     self.history.insert(contentsOf: records, at: 0)
                     if self.history.count > 200 {
