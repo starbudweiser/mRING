@@ -48,8 +48,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var updateTimer: Timer?
     private var zoomKeyMonitor: Any?
 
+    /// Lancé par l'ouverture de session (élément d'ouverture) : même régime que --silent, rien ne s'affiche.
+    private var launchedAtLogin = false
+
     private var isSilentLaunch: Bool {
-        ProcessInfo.processInfo.arguments.contains("--silent")
+        ProcessInfo.processInfo.arguments.contains("--silent") || launchedAtLogin
+    }
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        if let ev = NSAppleEventManager.shared().currentAppleEvent, ev.eventID == kAEOpenApplication,
+           ev.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem {
+            launchedAtLogin = true
+        }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -77,7 +87,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let store = AppStore.shared
         NSApp.servicesProvider = self
         setupMainMenu()
-        setupMainWindow()
+        // La fenêtre principale et ses vues SwiftUI ne sont construites qu'à la première ouverture (lancement discret :
+        // mRING ne garde en mémoire que la surveillance du clic droit et la roue).
+        if !isSilentLaunch { setupMainWindow() }
         applyPresence(store.settings.presenceMode)
 
         NotificationCenter.default.addObserver(forName: .mringPresenceChanged, object: nil, queue: .main) { [weak self] _ in
@@ -301,6 +313,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         mainWindow = w
     }
 
+    /// Fenêtre fermée : ses vues sont libérées, elles seront reconstruites à la prochaine ouverture.
+    func windowWillClose(_ notification: Notification) {
+        guard let w = notification.object as? NSWindow, w === mainWindow else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let w = self.mainWindow, !w.isVisible else { return }
+            w.contentViewController = nil
+            self.mainWindow = nil
+        }
+    }
+
     func windowDidResize(_ notification: Notification) {
         if let w = mainWindow { WindowChrome.placeButtons(w) }
     }
@@ -315,6 +337,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func showMainWindow() {
+        if mainWindow == nil { setupMainWindow() }
         guard let w = mainWindow else { return }
         w.socleCenter()
         w.makeKeyAndOrderFront(nil)
