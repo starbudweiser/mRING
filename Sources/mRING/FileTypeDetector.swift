@@ -60,6 +60,7 @@ enum FileTypeDetector {
             return nil
         }
         let ext = url.pathExtension.lowercased()
+        if ext == "pdf" { return .pdf }
         if sequenceExtensions.contains(ext) { return .sequence }
         if rawExtensions.contains(ext) { return .raw }
         if imageExtensions.contains(ext) { return .image }

@@ -2,7 +2,7 @@ import Foundation
 import UniformTypeIdentifiers
 
 enum MediaKind: String, Codable, CaseIterable, Identifiable {
-    case image, raw, video, audio, sequence, mixed
+    case image, raw, video, audio, pdf, sequence, mixed
     var id: String { rawValue }
 
     var labelKey: String { "type.\(rawValue)" }
@@ -81,6 +81,8 @@ enum ActionOperation: String, Codable, Equatable {
     // Audio
     case audioMP3, audioM4A, audioFLAC, audioOPUS, audioWAV, audioAIFF
     case audioNormalizeLUFS, audioMono, audioDenoise, audioFade
+    // PDF
+    case pdfUnlock, pdfImage, pdfCompress, pdfPages, pdfText
     // Séquences EXR / DPX
     case seqMP4Rec709, seqProRes4444, seqPNG16, seqContactSheet, seqCheckMissing
     // Actions
@@ -452,6 +454,38 @@ enum BuiltinPacks {
                 ])
             ]
         ),
+        // PDF — déprotéger et convertir
+        WheelPack(
+            id: "pdf",
+            nameKey: "pack.pdf.name",
+            descKey: "pack.pdf.desc",
+            mode: .convert,
+            mediaKind: .pdf,
+            petals: [
+                WheelPetal(id: "unlock", title: L.t("p.unlock"), subtitle: L.t("p.keepText"), operation: .pdfUnlock, dotHex: 0xFF6B35, defaultRatio: 1.0, defaultQuality: nil, defaultMaxWidth: nil, defaultBitrate: nil, subPresets: [
+                    SubPreset(id: "free", label: L.t("p.keepText"), ratioEstimate: 1.0)
+                ]),
+                WheelPetal(id: "flat", title: L.t("p.pdfImage"), subtitle: "200 dpi", operation: .pdfImage, dotHex: 0x30D158, defaultRatio: 1.5, defaultQuality: nil, defaultMaxWidth: nil, defaultBitrate: nil, subPresets: [
+                    SubPreset(id: "200", label: "200 dpi", ratioEstimate: 1.5, extraTag: "200"),
+                    SubPreset(id: "300", label: "300 dpi", ratioEstimate: 2.5, extraTag: "300"),
+                    SubPreset(id: "150", label: "150 dpi", ratioEstimate: 1.0, extraTag: "150")
+                ]),
+                WheelPetal(id: "small", title: L.t("p.compress"), subtitle: "110 dpi", operation: .pdfCompress, dotHex: 0x5E5CE6, defaultRatio: 0.5, defaultQuality: nil, defaultMaxWidth: nil, defaultBitrate: nil, subPresets: [
+                    SubPreset(id: "110", label: "110 dpi", ratioEstimate: 0.5, extraTag: "110"),
+                    SubPreset(id: "80", label: "80 dpi", ratioEstimate: 0.3, extraTag: "80")
+                ]),
+                WheelPetal(id: "pages", title: "JPG", subtitle: L.t("p.perPage"), operation: .pdfPages, dotHex: 0x30B0C7, defaultRatio: 1.2, defaultQuality: nil, defaultMaxWidth: nil, defaultBitrate: nil, subPresets: [
+                    SubPreset(id: "jpg", label: "JPG", ratioEstimate: 1.2, extraTag: "jpg"),
+                    SubPreset(id: "png", label: "PNG", ratioEstimate: 3.0, extraTag: "png")
+                ]),
+                WheelPetal(id: "text", title: L.t("p.text"), subtitle: L.t("p.copy"), operation: .pdfText, dotHex: 0x0A84FF, defaultRatio: 0.01, defaultQuality: nil, defaultMaxWidth: nil, defaultBitrate: nil, subPresets: [
+                    SubPreset(id: "copy", label: L.t("p.copy"), ratioEstimate: 0.01)
+                ]),
+                WheelPetal(id: "merge", title: L.t("p.merge"), subtitle: "1 PDF", operation: .mergePDF, dotHex: 0xBF5AF2, defaultRatio: 1.0, defaultQuality: nil, defaultMaxWidth: nil, defaultBitrate: nil, subPresets: [
+                    SubPreset(id: "merge", label: "1 PDF", ratioEstimate: 1.0)
+                ])
+            ]
+        ),
         // 6. CONVERTIR — Séquences EXR / DPX
         WheelPack(
             id: "sequence",
@@ -632,6 +666,7 @@ enum BuiltinPacks {
             case .image, .raw: base = all.first(where: { $0.id == "tools_image" })!.petals
             case .video:       base = all.first(where: { $0.id == "tools_video" })!.petals
             case .audio:       base = all.first(where: { $0.id == "tools_audio" })!.petals
+            case .pdf:         base = all.first(where: { $0.id == "pdf" })!.petals
             case .sequence:    base = all.first(where: { $0.id == "sequence" })!.petals
             case .mixed:       base = all.first(where: { $0.id == "partage" })!.petals
             }
@@ -645,6 +680,7 @@ enum BuiltinPacks {
                 case .raw:      base = all.first(where: { $0.id == "photo" })!.petals
                 case .video:    base = all.first(where: { $0.id == "video" })!.petals
                 case .audio:    base = all.first(where: { $0.id == "audio" })!.petals
+                case .pdf:      base = all.first(where: { $0.id == "pdf" })!.petals
                 case .sequence: base = all.first(where: { $0.id == "sequence" })!.petals
                 case .mixed:    base = all.first(where: { $0.id == "partage" })!.petals
                 }

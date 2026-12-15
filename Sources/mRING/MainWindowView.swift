@@ -315,7 +315,7 @@ struct MainWindowView: View {
                 }
                 Spacer()
                 segmentedRow(
-                    items: [MediaKind.image, .raw, .video, .audio, .sequence],
+                    items: [MediaKind.image, .raw, .video, .audio, .pdf, .sequence],
                     selected: previewType,
                     title: { L.t($0.labelKey) },
                     accentActive: false

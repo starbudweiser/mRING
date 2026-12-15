@@ -311,6 +311,19 @@ final class ConversionEngine {
                 return []
             }
 
+        case .pdfText:
+            do {
+                let text = try PDFTools.text(of: urls)
+                await MainActor.run {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(text, forType: .string)
+                }
+                onProgress(ConversionJobProgress(title: L.t("pdf.textCopied"), subtitle: urls.first?.lastPathComponent ?? "", fraction: 1.0, isDone: true, isError: false))
+            } catch {
+                onProgress(ConversionJobProgress(title: L.t("wheel.error"), subtitle: error.localizedDescription, fraction: 1.0, isDone: true, isError: true))
+            }
+            return []
+
         case .ocrImage:
             do {
                 onProgress(ConversionJobProgress(title: "OCR", subtitle: L.t("wheel.converting"), fraction: 0.4, isDone: false, isError: false))
@@ -484,6 +497,19 @@ final class ConversionEngine {
         case .imagePDF:
             outURL = try mergeImagesToPDF(urls: [url])
             formatLabel = "PDF"
+        case .pdfUnlock:
+            outURL = try PDFTools.unlock(url)
+            formatLabel = "PDF"
+        case .pdfImage:
+            outURL = try PDFTools.rasterize(url, dpi: CGFloat(Double(extraTag ?? "") ?? 200), quality: 0.85, suffix: L.t("pdf.suffix.image"))
+            formatLabel = "PDF"
+        case .pdfCompress:
+            outURL = try PDFTools.rasterize(url, dpi: CGFloat(Double(extraTag ?? "") ?? 110), quality: 0.6, suffix: L.t("pdf.suffix.small"))
+            formatLabel = "PDF"
+        case .pdfPages:
+            let png = extraTag == "png"
+            outURL = try PDFTools.exportImages(url, png: png, dpi: 200, quality: 0.9)[0]
+            formatLabel = png ? "PNG" : "JPG"
         case .imageICO:
             outURL = try convertImageNative(url: url, utType: .ico, ext: "ico", quality: 1.0, maxWidth: maxWidth ?? 256, stripMeta: true, stripGPSOnly: false, bitDepth16: false, colorSpace: nil)
             formatLabel = "ICO"
@@ -1073,20 +1099,29 @@ final class ConversionEngine {
 
     // MARK: - PDF, OCR, ZIP
 
-    private func mergeImagesToPDF(urls: [URL]) throws -> URL {
+    func mergeImagesToPDF(urls: [URL]) throws -> URL {
+        // Ordre du Finder (par nom, « 2 » avant « 10 »), quel que soit l'ordre de la sélection.
+        let urls = urls.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
         guard let first = urls.first else { throw ConversionError.encodingFailed("Aucun fichier.") }
         let doc = PDFDocument()
         var pageIndex = 0
         for url in urls {
             autoreleasepool {
-                if let img = NSImage(contentsOf: url), let page = PDFPage(image: img) {
+                if url.pathExtension.lowercased() == "pdf" {
+                    guard let source = try? PDFTools.open(url) else { return }
+                    for i in 0..<source.pageCount {
+                        guard let page = source.page(at: i)?.copy() as? PDFPage else { continue }
+                        doc.insert(page, at: pageIndex)
+                        pageIndex += 1
+                    }
+                } else if let img = NSImage(contentsOf: url), let page = PDFPage(image: img) {
                     doc.insert(page, at: pageIndex)
                     pageIndex += 1
                 }
             }
         }
         guard pageIndex > 0 else { throw ConversionError.unreadableSource(first.lastPathComponent) }
-        let outURL = Self.uniqueOutputURL(near: first, ext: "pdf")
+        let outURL = Self.uniqueOutputURL(near: first, suffix: urls.count > 1 ? L.t("pdf.suffix.merged") : "", ext: "pdf")
         guard doc.write(to: outURL) else { throw ConversionError.encodingFailed("Écriture PDF échouée.") }
         return outURL
     }

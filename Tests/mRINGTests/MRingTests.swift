@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+import PDFKit
 @testable import mRING
 
 final class MRingTests: XCTestCase {
@@ -66,6 +67,56 @@ final class MRingTests: XCTestCase {
         let out = ConversionEngine.uniqueOutputURL(near: src, ext: "jpg")
         XCTAssertNotEqual(out.path, src.path)
         XCTAssertTrue(out.lastPathComponent.contains("_mring"))
+    }
+
+    func testPDFUnlockRemovesRestrictions() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let src = dir.appendingPathComponent("attestation.pdf")
+        var box = CGRect(x: 0, y: 0, width: 595, height: 842)
+        let info = [kCGPDFContextOwnerPassword: "secret", kCGPDFContextAllowsPrinting: false,
+                    kCGPDFContextAllowsCopying: false] as CFDictionary
+        let ctx = try XCTUnwrap(CGContext(src as CFURL, mediaBox: &box, info))
+        for _ in 0..<2 {
+            ctx.beginPDFPage(nil)
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+            ("Attestation de paiement" as NSString).draw(at: CGPoint(x: 72, y: 700), withAttributes: [.font: NSFont.systemFont(ofSize: 18)])
+            ctx.endPDFPage()
+        }
+        ctx.closePDF()
+        XCTAssertEqual(FileTypeDetector.mediaKind(for: src), .pdf)
+        XCTAssertTrue(try XCTUnwrap(PDFDocument(url: src)).isEncrypted)
+
+        for out in [try PDFTools.unlock(src), try PDFTools.rasterize(src, dpi: 150, quality: 0.8, suffix: "_image")] {
+            let doc = try XCTUnwrap(PDFDocument(url: out))
+            XCTAssertFalse(doc.isEncrypted)
+            XCTAssertTrue(doc.allowsPrinting && doc.allowsCopying)
+            XCTAssertEqual(doc.pageCount, 2)
+            XCTAssertEqual(doc.page(at: 0)!.bounds(for: .mediaBox).size, box.size)
+        }
+        XCTAssertTrue(try PDFTools.text(of: [PDFTools.unlock(src)]).contains("Attestation de paiement"))
+        XCTAssertEqual(try PDFTools.exportImages(src, png: false, dpi: 100, quality: 0.8).count, 2)
+    }
+
+    func testMergeSeveralPDFsInNameOrder() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let urls = try [("mois 10", 300), ("mois 2", 200)].map { name, width -> URL in
+            let url = dir.appendingPathComponent("\(name).pdf")
+            var box = CGRect(x: 0, y: 0, width: width, height: 400)
+            let info = [kCGPDFContextOwnerPassword: "secret", kCGPDFContextAllowsCopying: false] as CFDictionary
+            let ctx = try XCTUnwrap(CGContext(url as CFURL, mediaBox: &box, info))
+            ctx.beginPDFPage(nil); ctx.endPDFPage(); ctx.closePDF()
+            return url
+        }
+        let out = try ConversionEngine.shared.mergeImagesToPDF(urls: urls)
+        let doc = try XCTUnwrap(PDFDocument(url: out))
+        XCTAssertFalse(doc.isEncrypted)
+        XCTAssertEqual(doc.pageCount, 2)
+        XCTAssertEqual(doc.page(at: 0)!.bounds(for: .mediaBox).width, 200)
+        XCTAssertEqual(doc.page(at: 1)!.bounds(for: .mediaBox).width, 300)
     }
 
     func testVersionCompare() {
