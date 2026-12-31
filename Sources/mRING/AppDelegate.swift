@@ -115,6 +115,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return
         }
 
+        SystemAccess.setUp(lang: { AppLang.current.rawValue }, why: [L.t("access.why")],
+                           font: { Fonts.ui($0 * WindowChrome.scale, weight: $1) }, textScale: { WindowChrome.scale })
         let store = AppStore.shared
         NSApp.servicesProvider = self
         setupMainMenu()

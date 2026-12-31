@@ -124,7 +124,7 @@ final class AppStore: ObservableObject {
         }
         accessibilityGranted = eventMonitor.start()
 
-        // Si Accessibilité n'est pas encore cochée, vérifie toutes les 2 s jusqu'à activation (puis coupe le timer : 0 % CPU).
+        // Tant que l'accès complet au Mac n'est pas donné, vérifie toutes les 2 s jusqu'à activation (puis coupe le timer : 0 % CPU).
         if !accessibilityGranted {
             accessibilityPollTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
                 Task { @MainActor [weak self] in

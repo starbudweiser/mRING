@@ -64,6 +64,6 @@ d.add(title(("Système", "System"), ("Intégration macOS", "macOS integration"))
              (["Déclenchement", "Clic droit direct par défaut (⌘ + clic droit = menu macOS), ou sur touche ⇧ / ⌥ / ⌃ au choix"], ["Trigger", "Direct right-click by default (⌘ + right-click = macOS menu), or gated by ⇧ / ⌥ / ⌃"]),
              (["Mises à jour", "Recherche quotidienne des releases GitHub et vérification stricte de la signature Developer ID avant remplacement"], ["Updates", "Daily GitHub release check with strict Developer ID signature verification before replacing"])]) +
       identity("mRING · DESKTOP MAC TOOLKIT", "mRING · DESKTOP MAC TOOLKIT") +
-      note(("Dans Réglages Système > Confidentialité et sécurité > Accessibilité, cochez mRING une seule fois : la signature Developer ID stable conserve l'autorisation d'une mise à jour à l'autre.",
-            "In System Settings > Privacy & Security > Accessibility, enable mRING once: the stable Developer ID signature keeps the permission across updates.")),
+      note(("Cliquez sur « Autoriser… » dans mRING et suivez les étapes affichées (avant macOS 27.3 : Réglages Système > Confidentialité et sécurité > Accessibilité). Une seule fois suffit : la signature Developer ID stable conserve l'autorisation d'une mise à jour à l'autre.",
+            "Click “Allow…” in mRING and follow the steps on screen (before macOS 27.3: System Settings > Privacy & Security > Accessibility). Once is enough: the stable Developer ID signature keeps the permission across updates.")),
       ("Système", "System"))

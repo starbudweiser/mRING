@@ -26,19 +26,10 @@ final class EventMonitor {
     private var isLeftMouseDown = false
     private var lastModifierTap: (flag: CGEventFlags, time: TimeInterval)?
 
-    var hasAccessibilityPermission: Bool {
-        AXIsProcessTrusted()
-    }
-
-    func requestAccessibilityPermission() {
-        let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        _ = AXIsProcessTrustedWithOptions(opts)
-    }
-
     @discardableResult
     func start() -> Bool {
         guard eventTap == nil else { return true }
-        guard AXIsProcessTrusted() else { return false }
+        guard SystemAccess.isFull else { return false } // accès complet : un accès limité à certaines apps ne donne aucun clic
 
         let mask: CGEventMask =
             (1 << CGEventType.rightMouseDown.rawValue) |

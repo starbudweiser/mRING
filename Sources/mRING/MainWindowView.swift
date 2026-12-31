@@ -99,7 +99,7 @@ struct MainWindowView: View {
 
             if !store.accessibilityGranted {
                 Button(L.t("btn.grantAccess")) {
-                    store.eventMonitor.requestAccessibilityPermission()
+                    SystemAccess.request()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
                         store.refreshAccessibility()
                     }
