@@ -99,7 +99,7 @@ if [ "$MODE" = "dev" ] || [ "$MODE" = "both" ]; then
 fi
 
 if [ "$MODE" = "local" ] || [ "$MODE" = "both" ]; then
-    DEST="$HOME/Applications/Applications Personnelles"
+    DEST="${INSTALL_DIR:-$HOME/Applications/Applications Personnelles}"     # publication : ailleurs que dans les applis
     mkdir -p "$DEST"
     make_bundle "$DEST/mRING.app" "fr.stephan.mring" "mRING"
     echo "Installation locale prête : $DEST/mRING.app"
